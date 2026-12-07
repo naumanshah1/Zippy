@@ -6,8 +6,9 @@ shared by the API, the ML pipeline and the frontend.
 """
 from __future__ import annotations
 
-import os
 from pathlib import Path
+
+from app.core.settings import settings
 
 BASE_DIR = Path(__file__).resolve().parent
 DATA_DIR = BASE_DIR / "data"
@@ -15,9 +16,11 @@ ARTIFACT_DIR = BASE_DIR / "artifacts"
 DATASET_PATH = DATA_DIR / "delivery_dataset.csv"
 MODEL_PATH = ARTIFACT_DIR / "eta_model.joblib"
 METADATA_PATH = ARTIFACT_DIR / "model_metadata.json"
-DATABASE_URL = os.getenv("ZIPPY_DATABASE_URL", f"sqlite:///{(DATA_DIR / 'zippy.db').as_posix()}")
+DATABASE_URL = settings.database_url
 
-APP_SECRET = os.getenv("ZIPPY_POD_SECRET", "zippy-capstone-pod-secret-2026")
+# Signing material is never stored in source; it is derived from the application
+# secret (or an explicit ZIPPY_POD_SECRET in the environment).
+APP_SECRET = settings.pod_signing_secret
 BASE_SLA_MINUTES = 40
 
 TRAFFIC_OPTIONS = ["Low", "Medium", "High", "Jam"]

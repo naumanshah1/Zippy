@@ -1,0 +1,67 @@
+services:
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-zippy}
+      POSTGRES_USER: ${POSTGRES_USER:-zippy}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+    volumes:
+      - db_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-zippy} -d ${POSTGRES_DB:-zippy}"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  app:
+    build: .
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      ZIPPY_ENV: production
+      ZIPPY_SECRET_KEY: ${ZIPPY_SECRET_KEY:?set ZIPPY_SECRET_KEY in .env}
+      ZIPPY_DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-zippy}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB:-zippy}
+      ZIPPY_COOKIE_SECURE: ${ZIPPY_COOKIE_SECURE:-true}
+      ZIPPY_CORS_ORIGINS: ${ZIPPY_CORS_ORIGINS:-https://localhost}
+      ZIPPY_DEMO_DATA: "false"
+      ZIPPY_TELEMETRY_RETENTION_DAYS: ${ZIPPY_TELEMETRY_RETENTION_DAYS:-30}
+      RAZORPAY_KEY_ID: ${RAZORPAY_KEY_ID:-}
+      RAZORPAY_KEY_SECRET: ${RAZORPAY_KEY_SECRET:-}
+      RAZORPAY_WEBHOOK_SECRET: ${RAZORPAY_WEBHOOK_SECRET:-}
+      ZIPPY_SMTP_HOST: ${ZIPPY_SMTP_HOST:-}
+      ZIPPY_SMTP_PORT: ${ZIPPY_SMTP_PORT:-587}
+      ZIPPY_SMTP_USER: ${ZIPPY_SMTP_USER:-}
+      ZIPPY_SMTP_PASSWORD: ${ZIPPY_SMTP_PASSWORD:-}
+      ZIPPY_EMAIL_FROM: ${ZIPPY_EMAIL_FROM:-no-reply@example.com}
+      ZIPPY_SMS_WEBHOOK_URL: ${ZIPPY_SMS_WEBHOOK_URL:-}
+      ZIPPY_SMS_API_KEY: ${ZIPPY_SMS_API_KEY:-}
+    volumes:
+      - app_data:/app/backend/app/data
+      - app_artifacts:/app/backend/app/artifacts
+    expose:
+      - "8000"
+
+  proxy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    depends_on:
+      - app
+    ports:
+      - "80:80"
+      - "443:443"
+    environment:
+      APP_DOMAIN: ${APP_DOMAIN:-localhost}
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+
+volumes:
+  db_data:
+  app_data:
+  app_artifacts:
+  caddy_data:
+  caddy_config:

@@ -3,28 +3,38 @@ from __future__ import annotations
 
 from typing import Literal
 
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, EmailStr, Field, field_validator
 
 from app.config import TRAFFIC_OPTIONS, VEHICLE_OPTIONS, WEATHER_OPTIONS
+from app.core.security import password_problems
+
+Traffic = Literal["Low", "Medium", "High", "Jam"]
+Weather = Literal["Sunny", "Cloudy", "Fog", "Stormy"]
+Vehicle = Literal["Motorcycle", "Scooter", "Bicycle"]
+RoleLiteral = Literal["SUPER_ADMIN", "OPS_MANAGER", "DISPATCHER", "COURIER", "CUSTOMER"]
 
 
 class CartItem(BaseModel):
-    product_id: str
+    product_id: str = Field(min_length=1, max_length=60)
     quantity: int = Field(default=1, ge=1, le=20)
 
 
 class OrderCreate(BaseModel):
     items: list[CartItem] = Field(min_length=1)
-    zone_id: str
+    zone_id: str = Field(min_length=1, max_length=40)
     customer_name: str = Field(default="Guest Customer", max_length=120)
-    customer_phone: str = Field(default="+91 90000 00000", max_length=40)
+    customer_phone: str = Field(default="", max_length=40)
+    customer_email: str = Field(default="", max_length=200)
     address: str = Field(default="", max_length=240)
     notes: str = Field(default="", max_length=500)
-    traffic_density: Literal["Low", "Medium", "High", "Jam"] = "Low"
-    weather: Literal["Sunny", "Cloudy", "Fog", "Stormy"] = "Sunny"
-    vehicle_type: Literal["Motorcycle", "Scooter", "Bicycle"] = "Motorcycle"
+    delivery_instructions: str = Field(default="", max_length=240)
+    traffic_density: Traffic = "Low"
+    weather: Weather = "Sunny"
+    vehicle_type: Vehicle = "Motorcycle"
     festival: bool = False
     multiple_deliveries: int = Field(default=0, ge=0, le=3)
+    payment_method: Literal["COD", "ONLINE"] = "COD"
+    address_id: int | None = None
 
     @field_validator("traffic_density")
     @classmethod
@@ -50,20 +60,20 @@ class OrderCreate(BaseModel):
 
 class PredictRequest(BaseModel):
     zone_id: str = "indiranagar"
-    traffic_density: Literal["Low", "Medium", "High", "Jam"] = "Medium"
-    weather: Literal["Sunny", "Cloudy", "Fog", "Stormy"] = "Sunny"
-    vehicle_type: Literal["Motorcycle", "Scooter", "Bicycle"] = "Motorcycle"
+    traffic_density: Traffic = "Medium"
+    weather: Weather = "Sunny"
+    vehicle_type: Vehicle = "Motorcycle"
     festival: bool = False
     multiple_deliveries: int = Field(default=0, ge=0, le=3)
-    order_type: str = "Meals & Food"
+    order_type: str = Field(default="Meals & Food", max_length=40)
     prep_time_min: float = Field(default=16, ge=0, le=90)
     courier_age: int = Field(default=28, ge=18, le=60)
     courier_rating: float = Field(default=4.6, ge=1, le=5)
     vehicle_condition: int = Field(default=8, ge=1, le=10)
-    pickup_lat: float | None = None
-    pickup_lon: float | None = None
-    dropoff_lat: float | None = None
-    dropoff_lon: float | None = None
+    pickup_lat: float | None = Field(default=None, ge=-90, le=90)
+    pickup_lon: float | None = Field(default=None, ge=-180, le=180)
+    dropoff_lat: float | None = Field(default=None, ge=-90, le=90)
+    dropoff_lon: float | None = Field(default=None, ge=-180, le=180)
 
 
 class VerifyRequest(BaseModel):
@@ -78,3 +88,163 @@ class ExceptionCreate(BaseModel):
 class RetrainRequest(BaseModel):
     rows: int = Field(default=5000, ge=800, le=15000)
     seed: int = Field(default=42, ge=0, le=100000)
+
+
+class ActivateModelRequest(BaseModel):
+    version: str = Field(min_length=1, max_length=60)
+
+
+class CourierAssignRequest(BaseModel):
+    courier_id: str | None = Field(default=None, max_length=24)
+    note: str = Field(default="", max_length=200)
+
+
+class CancelOrderRequest(BaseModel):
+    reason: str = Field(default="Cancelled by customer", min_length=3, max_length=200)
+
+
+class FeedbackRequest(BaseModel):
+    rating: int = Field(ge=1, le=5)
+    comment: str = Field(default="", max_length=500)
+
+
+class TelemetryIn(BaseModel):
+    order_ref: str | None = Field(default=None, max_length=40)
+    lat: float = Field(ge=-90, le=90)
+    lon: float = Field(ge=-180, le=180)
+    recorded_at: str | None = None
+    device_id: str = Field(default="", max_length=80)
+    speed_kph: float | None = Field(default=None, ge=0, le=200)
+    heading: float | None = Field(default=None, ge=0, le=360)
+    battery_pct: int | None = Field(default=None, ge=0, le=100)
+    accuracy_m: float | None = Field(default=None, ge=0, le=5000)
+    source: str = Field(default="courier_app", max_length=20)
+    event_key: str | None = Field(default=None, max_length=120)
+
+
+class LoginRequest(BaseModel):
+    email: EmailStr
+    password: str = Field(min_length=1, max_length=200)
+
+
+class RegisterRequest(BaseModel):
+    email: EmailStr
+    password: str = Field(min_length=10, max_length=200)
+    name: str = Field(min_length=2, max_length=120)
+    phone: str = Field(default="", max_length=32)
+
+    @field_validator("password")
+    @classmethod
+    def _strong_password(cls, value: str) -> str:
+        problems = password_problems(value)
+        if problems:
+            raise ValueError(" ".join(problems))
+        return value
+
+
+class ChangePasswordRequest(BaseModel):
+    current_password: str = Field(min_length=1, max_length=200)
+    new_password: str = Field(min_length=10, max_length=200)
+
+    @field_validator("new_password")
+    @classmethod
+    def _strong_password(cls, value: str) -> str:
+        problems = password_problems(value)
+        if problems:
+            raise ValueError(" ".join(problems))
+        return value
+
+
+class PasswordResetRequest(BaseModel):
+    email: EmailStr
+
+
+class PasswordResetConfirm(BaseModel):
+    token: str = Field(min_length=10, max_length=300)
+    new_password: str = Field(min_length=10, max_length=200)
+
+    @field_validator("new_password")
+    @classmethod
+    def _strong_password(cls, value: str) -> str:
+        problems = password_problems(value)
+        if problems:
+            raise ValueError(" ".join(problems))
+        return value
+
+
+class ProfileUpdate(BaseModel):
+    name: str | None = Field(default=None, min_length=2, max_length=120)
+    phone: str | None = Field(default=None, max_length=32)
+
+
+class AddressCreate(BaseModel):
+    label: str = Field(default="Home", max_length=60)
+    line1: str = Field(min_length=5, max_length=240)
+    zone_id: str = Field(min_length=1, max_length=40)
+    phone: str = Field(default="", max_length=32)
+    instructions: str = Field(default="", max_length=240)
+    is_default: bool = False
+
+
+class AdminUserCreate(BaseModel):
+    email: EmailStr
+    name: str = Field(min_length=2, max_length=120)
+    password: str = Field(min_length=10, max_length=200)
+    role: RoleLiteral = "CUSTOMER"
+    phone: str = Field(default="", max_length=32)
+
+
+class AdminUserUpdate(BaseModel):
+    name: str | None = Field(default=None, max_length=120)
+    role: RoleLiteral | None = None
+    is_active: bool | None = None
+    phone: str | None = Field(default=None, max_length=32)
+
+
+class ProductUpsert(BaseModel):
+    id: str | None = Field(default=None, max_length=60)
+    name: str = Field(min_length=2, max_length=120)
+    category: str = Field(min_length=2, max_length=60)
+    price: float = Field(gt=0, le=100000)
+    prep_time: float = Field(default=5, ge=0, le=120)
+    weight_g: int = Field(default=0, ge=0, le=50000)
+    emoji: str = Field(default="📦", max_length=16)
+    description: str = Field(default="", max_length=240)
+    is_active: bool = True
+    stock: int = Field(default=999, ge=0, le=100000)
+
+
+class ZoneUpsert(BaseModel):
+    id: str | None = Field(default=None, max_length=40)
+    name: str = Field(min_length=2, max_length=80)
+    city_type: Literal["Urban", "Suburban", "Rural"] = "Urban"
+    lat: float = Field(ge=-90, le=90)
+    lon: float = Field(ge=-180, le=180)
+    hub: str = Field(min_length=2, max_length=120)
+    hub_lat: float = Field(ge=-90, le=90)
+    hub_lon: float = Field(ge=-180, le=180)
+    sla_minutes: int = Field(default=40, ge=5, le=240)
+    delivery_fee: float = Field(default=29, ge=0, le=500)
+    is_active: bool = True
+
+
+class ContactMessage(BaseModel):
+    name: str = Field(min_length=2, max_length=120)
+    email: EmailStr
+    company: str = Field(default="", max_length=160)
+    phone: str = Field(default="", max_length=40)
+    message: str = Field(min_length=10, max_length=2000)
+
+
+class SettingUpdate(BaseModel):
+    value: float | int | bool | str
+
+
+class CourierUpsert(BaseModel):
+    id: str | None = Field(default=None, max_length=24)
+    name: str = Field(min_length=2, max_length=120)
+    phone: str = Field(default="", max_length=32)
+    vehicle_type: Vehicle = "Motorcycle"
+    vehicle_condition: int = Field(default=8, ge=1, le=10)
+    status: Literal["available", "on_delivery", "off_duty"] = "available"
+    is_active: bool = True

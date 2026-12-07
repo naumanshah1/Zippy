@@ -11,10 +11,10 @@ information leaks into cross-validation.
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import time
-from datetime import datetime, timedelta, timezone
-from pathlib import Path
+from datetime import UTC, datetime, timedelta
 
 import joblib
 import numpy as np
@@ -44,9 +44,9 @@ from app.ml.features import (
     PREP_TIME_BY_TYPE,
     TARGET,
     TRAFFIC_MULTIPLIER,
-    FeatureEngineer,
-    WEATHER_MULTIPLIER,
     VEHICLE_SPEED_KMPH,
+    WEATHER_MULTIPLIER,
+    FeatureEngineer,
     build_feature_frame,
     haversine_km,
 )
@@ -135,7 +135,7 @@ def generate_dataset(rows: int = 5000, seed: int = RANDOM_SEED) -> pd.DataFrame:
     distances = np.where(long_haul, distances * rng.uniform(1.6, 2.4, n), distances)
     distances = np.clip(distances, 0.8, 24.0)
 
-    today = datetime.now(timezone.utc).date()
+    today = datetime.now(UTC).date()
     day_offsets = rng.integers(0, 180, n)
     order_dates = [today - timedelta(days=int(offset)) for offset in day_offsets]
     weekday = np.array([date.weekday() for date in order_dates])
@@ -150,7 +150,7 @@ def generate_dataset(rows: int = 5000, seed: int = RANDOM_SEED) -> pd.DataFrame:
         rng.choice(off_hours, n),
     )
     minutes = rng.integers(0, 60, n)
-    order_times = [f"{int(hour):02d}:{int(minute):02d}" for hour, minute in zip(hour_values, minutes)]
+    order_times = [f"{int(hour):02d}:{int(minute):02d}" for hour, minute in zip(hour_values, minutes, strict=False)]
     is_peak = np.isin(hour_values, peak_hours).astype(int)
 
     month = np.array([date.month for date in order_dates])
@@ -233,7 +233,7 @@ def generate_dataset(rows: int = 5000, seed: int = RANDOM_SEED) -> pd.DataFrame:
             "order_time": order_times,
             "pickup_time": [
                 (datetime.strptime(t, "%H:%M") + timedelta(minutes=float(p))).strftime("%H:%M")
-                for t, p in zip(order_times, prep_time)
+                for t, p in zip(order_times, prep_time, strict=False)
             ],
             "weather": weather,
             "traffic_density": traffic,
@@ -329,7 +329,7 @@ def _importance_from_pipeline(pipeline: Pipeline) -> list[dict]:
         weights = np.zeros(len(names))
 
     totals: dict[str, float] = {}
-    for name, weight in zip(names, weights):
+    for name, weight in zip(names, weights, strict=False):
         raw_name = name.split("__", 1)[-1]
         base = None
         for feature in NUMERIC_FEATURES:
@@ -433,9 +433,37 @@ def train_and_save(rows: int = 5000, seed: int = RANDOM_SEED) -> dict:
     ]
 
     engineered = build_feature_frame(dataset)
+    trained_at = datetime.now(UTC)
+    version_id = "v" + trained_at.strftime("%Y%m%dT%H%M%SZ")
+    dataset_sha256 = hashlib.sha256(DATASET_PATH.read_bytes()).hexdigest()
+    training_profile = {
+        "numeric": {
+            "eta_minutes": {
+                "mean": round(float(dataset[TARGET].mean()), 2),
+                "std": round(float(dataset[TARGET].std()), 2),
+            },
+            "distance_km": {
+                "mean": round(float(engineered["distance_km"].mean()), 2),
+                "std": round(float(engineered["distance_km"].std()), 2),
+            },
+            "prep_time_min": {
+                "mean": round(float(engineered["prep_time_min"].mean()), 2),
+                "std": round(float(engineered["prep_time_min"].std()), 2),
+            },
+        },
+        "categorical": {
+            column: {
+                str(key): round(float(value), 4)
+                for key, value in engineered[column].value_counts(normalize=True).items()
+            }
+            for column in CATEGORICAL_FEATURES
+        },
+    }
     metadata = {
+        "version": version_id,
         "best_model": best["name"],
-        "trained_at": datetime.now(timezone.utc).isoformat(),
+        "trained_at": trained_at.isoformat(),
+        "dataset_sha256": dataset_sha256,
         "rows": int(len(dataset)),
         "train_rows": int(len(X_train)),
         "test_rows": int(len(X_test)),
@@ -463,12 +491,27 @@ def train_and_save(rows: int = 5000, seed: int = RANDOM_SEED) -> dict:
             "xgboost_available": HAS_XGBOOST,
         },
         "feature_columns": feature_columns,
+        "feature_definitions": {
+            **{column: {"type": "numeric", "engineered": True} for column in NUMERIC_FEATURES},
+            **{column: {"type": "categorical", "engineered": False} for column in CATEGORICAL_FEATURES},
+        },
+        "training_profile": training_profile,
         "target": TARGET,
+        "evaluation": {
+            "basis": "synthetic_dataset",
+            "note": (
+                "Metrics describe held-out rows from the generated dataset and are not "
+                "evidence of real-world accuracy. Operational error is reported separately."
+            ),
+        },
     }
 
     joblib.dump(best_pipeline, MODEL_PATH)
     METADATA_PATH.write_text(json.dumps(metadata, indent=2), encoding="utf-8")
-    return metadata
+
+    from app.ml import registry
+
+    return registry.archive(metadata)
 
 
 def main() -> None:

@@ -6,6 +6,7 @@ __pycache__/
 .pytest_cache/
 
 # Local database (re-seeded automatically on first run)
+backend/app/data/.dev_secret
 backend/app/data/*.db
 backend/app/data/*.db-journal
 backend/app/data/*.db-wal

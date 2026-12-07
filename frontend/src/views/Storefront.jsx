@@ -90,13 +90,16 @@ export default function Storefront() {
   const [form, setForm] = useState({
     customer_name: "",
     customer_phone: "",
+    customer_email: "",
     address: "",
+    notes: "",
     zone_id: "",
     traffic_density: "Low",
     weather: "Sunny",
     vehicle_type: "Motorcycle",
     festival: false,
     multiple_deliveries: 0,
+    payment_method: "COD",
   });
 
   useEffect(() => {
@@ -128,8 +131,11 @@ export default function Storefront() {
       ? Math.min(45, Math.max(...cartLines.map((line) => line.product.prep_time)) + Math.max(0, quantity - 1) * 1.5)
       : 0;
     const orderType = cartLines[0]?.product.category || "Meals & Food";
-    return { subtotal, weight, quantity, prep, orderType };
-  }, [cartLines]);
+    const deliveryFee = subtotal >= 499 ? 0 : zone?.delivery_fee ?? 29;
+    const tax = Math.round(subtotal * 5) / 100;
+    const total = Math.round((subtotal + deliveryFee + tax) * 100) / 100;
+    return { subtotal, weight, quantity, prep, orderType, deliveryFee, tax, total };
+  }, [cartLines, zone]);
 
   const addProduct = (productId, delta) => {
     setCart((current) => {
@@ -209,15 +215,21 @@ export default function Storefront() {
         zone_id: form.zone_id,
         customer_name: form.customer_name,
         customer_phone: form.customer_phone || "+91 90000 00000",
+        customer_email: form.customer_email,
         address: form.address,
+        notes: form.notes,
+        delivery_instructions: form.notes,
         traffic_density: form.traffic_density,
         weather: form.weather,
         vehicle_type: form.vehicle_type,
         festival: form.festival,
         multiple_deliveries: Number(form.multiple_deliveries),
+        payment_method: form.payment_method,
       });
-      notify(`${order.code} placed · QR pass generated and courier ${order.courier.name} assigned.`);
-      navigate(`/track/${order.id}`);
+      notify(
+        `${order.code} confirmed · ${inr(order.pricing.total)} · courier ${order.courier.name} assigned · QR delivery pass ready.`,
+      );
+      navigate(`/track/${order.code}`);
     } catch (error) {
       notify(error.message, "error");
     } finally {
@@ -545,6 +557,12 @@ export default function Storefront() {
               <div className="grid grid-cols-2 gap-2 text-[11px]">
                 <span className="text-muted">Subtotal</span>
                 <span className="tabular text-right font-semibold text-ink">{inr(totals.subtotal)}</span>
+                <span className="text-muted">Delivery fee</span>
+                <span className="tabular text-right font-semibold text-ink">
+                  {totals.deliveryFee ? inr(totals.deliveryFee) : "Free"}
+                </span>
+                <span className="text-muted">GST (5%)</span>
+                <span className="tabular text-right font-semibold text-ink">{inr(totals.tax)}</span>
                 <span className="text-muted">Total weight</span>
                 <span className="tabular text-right font-semibold text-ink">{weightLabel(totals.weight || 0)}</span>
                 <span className="text-muted">Est. prep</span>
@@ -580,6 +598,55 @@ export default function Storefront() {
                   placeholder="Flat 4B, 12th Main…"
                   className="field"
                 />
+              </Field>
+              <div className="grid grid-cols-2 gap-2">
+                <Field label="Email (receipt)">
+                  <input
+                    type="email"
+                    value={form.customer_email}
+                    onChange={(event) => setForm({ ...form, customer_email: event.target.value })}
+                    placeholder="you@example.com"
+                    className="field"
+                  />
+                </Field>
+                <Field label="Delivery instructions">
+                  <input
+                    value={form.notes}
+                    onChange={(event) => setForm({ ...form, notes: event.target.value })}
+                    placeholder="Leave at the door"
+                    className="field"
+                  />
+                </Field>
+              </div>
+              <Field
+                label="Payment method"
+                hint={
+                  config?.payments?.online_enabled
+                    ? "Online payments are verified by a signed provider webhook."
+                    : "Online payment is disabled on this deployment — cash on delivery is available."
+                }
+              >
+                <div className="flex gap-1">
+                  {[
+                    { id: "COD", label: "Cash on delivery" },
+                    { id: "ONLINE", label: "Pay online", disabled: !config?.payments?.online_enabled },
+                  ].map((method) => (
+                    <button
+                      key={method.id}
+                      type="button"
+                      disabled={method.disabled}
+                      onClick={() => setForm({ ...form, payment_method: method.id })}
+                      className={cx(
+                        "rounded-lg border px-2.5 py-1.5 text-[11px] font-semibold transition disabled:opacity-45",
+                        form.payment_method === method.id
+                          ? "border-brand bg-brand-bg text-brand-ink"
+                          : "border-line bg-canvas text-muted hover:border-muted hover:text-ink",
+                      )}
+                    >
+                      {method.label}
+                    </button>
+                  ))}
+                </div>
               </Field>
               <Field label="Delivery zone" hint={zone ? `${zone.hub} → ${zone.name} · ${zone.city_type}` : ""}>
                 <select
@@ -691,7 +758,7 @@ export default function Storefront() {
                   </>
                 ) : (
                   <>
-                    <Zap size={15} /> Place order · {inr(totals.subtotal)}
+                    <Zap size={15} /> Place order · {inr(totals.total)}
                     <ArrowRight size={14} />
                   </>
                 )}

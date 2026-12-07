@@ -52,8 +52,14 @@ export default function QRVerifier({ order, open, onClose, onVerified }) {
         verifiedRef.current?.(result);
         closeRef.current?.();
       } catch (err) {
-        setError(err.message);
-        notify(err.message, "error");
+        const message =
+          err.status === 401
+            ? "Sign in as a courier or dispatcher before scanning a delivery pass."
+            : err.status === 403
+              ? "This delivery is assigned to a different courier."
+              : err.message;
+        setError(message);
+        notify(message, "error");
       } finally {
         verifyingRef.current = false;
         setVerifying(false);
@@ -111,8 +117,10 @@ export default function QRVerifier({ order, open, onClose, onVerified }) {
   }, [open, tab, verify]);
 
   const tamper = () => {
-    const parts = (order?.qr?.payload || "ZIPPY-POD|ORDER|token").split("|");
-    parts[2] = `${(parts[2] || "token").slice(0, 12)}tampered`;
+    const parts = (order?.qr?.payload || "ZIPPY-POD|v2|ORDER|nonce|token").split("|");
+    const last = parts.length - 1;
+    const token = parts[last] || "token";
+    parts[last] = `${token.slice(0, Math.max(8, token.length - 4))}beef`;
     setPayload(parts.join("|"));
     setError(null);
   };
@@ -192,7 +200,7 @@ export default function QRVerifier({ order, open, onClose, onVerified }) {
             onChange={(event) => setPayload(event.target.value)}
             rows={3}
             className="field font-mono text-[11px] leading-relaxed"
-            placeholder="ZIPPY-POD|ORDER_ID|sha256_token"
+            placeholder="ZIPPY-POD|v2|ORDER_ID|nonce|signature"
           />
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex flex-wrap gap-1.5">
@@ -210,7 +218,7 @@ export default function QRVerifier({ order, open, onClose, onVerified }) {
                 <ShieldAlert size={13} /> Try tampered token
               </button>
             </div>
-            <span className="text-[10px] text-muted">SHA-256 · order-bound · single use</span>
+            <span className="text-[10px] text-muted">HMAC-SHA256 · order-bound · expires · single use</span>
           </div>
         </div>
       )}

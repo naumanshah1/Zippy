@@ -1,0 +1,14 @@
+node_modules
+frontend/node_modules
+frontend/dist
+.venv
+.git
+.github
+**/__pycache__
+**/*.db
+**/*.db-*
+backend/app/data
+backend/app/artifacts
+.env
+zippy_app.log
+*.log

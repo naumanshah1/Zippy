@@ -7,7 +7,8 @@ scikit-learn pipeline before any fitted preprocessing step.
 """
 from __future__ import annotations
 
-from typing import Any, Iterable
+from collections.abc import Iterable
+from typing import Any
 
 import numpy as np
 import pandas as pd
@@ -156,7 +157,7 @@ def build_feature_frame(raw: pd.DataFrame) -> pd.DataFrame:
 class FeatureEngineer(BaseEstimator, TransformerMixin):
     """Stateless transformer: raw order columns -> engineered feature DataFrame."""
 
-    def fit(self, X: Iterable, y: Any = None) -> "FeatureEngineer":
+    def fit(self, X: Iterable, y: Any = None) -> FeatureEngineer:
         return self
 
     def transform(self, X: Iterable) -> pd.DataFrame:

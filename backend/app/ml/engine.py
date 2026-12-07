@@ -1,9 +1,10 @@
-"""Inference engine: load the trained pipeline and explain every prediction."""
+"""Inference engine: trained pipeline, transparent explanation, latency tracking."""
 from __future__ import annotations
 
 import json
 import math
 import threading
+import time
 from pathlib import Path
 from typing import Any
 
@@ -12,6 +13,8 @@ import pandas as pd
 
 from app.config import BASE_SLA_MINUTES, METADATA_PATH, MODEL_PATH
 from app.ml.features import haversine_km, prep_minutes_for
+
+SPEED_KMPH = {"Motorcycle": 27.0, "Scooter": 22.0, "Bicycle": 13.0}
 
 
 class PredictionEngine:
@@ -65,10 +68,10 @@ class PredictionEngine:
     def predict(self, features: dict[str, Any], sla_minutes: int | None = None) -> dict[str, Any]:
         self._load()
         assert self._pipeline is not None and self._metadata is not None
+        started = time.perf_counter()
 
         frame = pd.DataFrame([self._normalise(features)])
-        predicted = float(self._pipeline.predict(frame)[0])
-        predicted = max(4.0, predicted)
+        predicted = max(4.0, float(self._pipeline.predict(frame)[0]))
         distance = float(
             haversine_km(
                 frame.iloc[0]["pickup_lat"],
@@ -78,13 +81,16 @@ class PredictionEngine:
             )
         )
 
-        sigma = float(self._metadata.get("residual_std") or max(2.5, self._metadata["metrics"]["rmse"]))
+        metrics = self._metadata.get("metrics", {})
+        sigma = float(self._metadata.get("residual_std") or max(2.5, metrics.get("rmse", 5.0)))
         margin = max(2.0, 1.28 * sigma)
         low = max(3.0, predicted - margin)
         high = predicted + margin
 
         sla = int(sla_minutes or BASE_SLA_MINUTES)
-        risk_probability = 0.5 * (1 + math.erf((predicted - sla) / (sigma * math.sqrt(2)))) if sigma > 0 else 0.0
+        risk_probability = (
+            0.5 * (1 + math.erf((predicted - sla) / (sigma * math.sqrt(2)))) if sigma > 0 else 0.0
+        )
         if risk_probability >= 0.65:
             risk_level = "high"
         elif risk_probability >= 0.35:
@@ -92,41 +98,71 @@ class PredictionEngine:
         else:
             risk_level = "low"
 
-        factors = self._explain(frame, predicted)
-        positives = [
-            factor for factor in factors if factor["direction"] == "delay" and factor["impact"] >= 0.4
-        ][:3]
-        if positives:
-            joined = " & ".join(factor["label"] for factor in positives)
-            summary = f"+{round(sum(f['impact'] for f in positives), 1)} mins due to {joined}"
+        factors, baseline_prediction, residual = self._decompose(frame, predicted)
+        delay_factors = [factor for factor in factors if factor["direction"] == "delay" and factor["impact"] >= 0.4][:3]
+        if delay_factors:
+            joined = " & ".join(factor["label"] for factor in delay_factors)
+            summary = (
+                f"+{round(sum(f['impact'] for f in delay_factors), 1)} mins vs a clear run "
+                f"from {joined}"
+            )
         else:
             summary = "No adverse operational factors — clear run expected"
 
+        speed = SPEED_KMPH.get(str(frame.iloc[0]["vehicle_type"]), 24.0)
+        latency_ms = round((time.perf_counter() - started) * 1000, 2)
         return {
             "eta_minutes": round(predicted, 1),
             "distance_km": round(distance, 2),
+            # Kept for API compatibility; see `uncertainty` for the honest label.
             "confidence_low": round(low, 1),
             "confidence_high": round(high, 1),
+            "uncertainty": {
+                "low": round(low, 1),
+                "high": round(high, 1),
+                "method": "residual_std_band",
+                "calibrated": False,
+                "note": (
+                    "±1.28 × training residual σ, evaluated on synthetic data. "
+                    "Not a calibrated predictive interval."
+                ),
+            },
             "sla_minutes": sla,
             "delay_risk": bool(risk_probability >= 0.5),
             "risk_level": risk_level,
             "risk_probability": round(float(risk_probability), 3),
             "factors": factors,
+            "baseline": {
+                "predicted_minutes": round(baseline_prediction, 1),
+                "travel_minutes": round(distance / speed * 60, 1),
+                "prep_minutes": round(
+                    float(frame.iloc[0].get("prep_time_min") or prep_minutes_for(str(frame.iloc[0]["order_type"]))), 1
+                ),
+                "note": "Baseline = same order with benign traffic, weather, vehicle and no batching.",
+            },
+            "interaction_residual": round(residual, 1),
             "summary": summary,
             "model": self._metadata.get("best_model"),
-            "model_mae": self._metadata["metrics"]["mae"],
-            "model_rmse": self._metadata["metrics"]["rmse"],
-            "model_r2": self._metadata["metrics"]["r2"],
+            "model_version": self._metadata.get("version", "unversioned"),
+            "model_trained_at": self._metadata.get("trained_at"),
+            "model_mae": metrics.get("mae"),
+            "model_rmse": metrics.get("rmse"),
+            "model_r2": metrics.get("r2"),
+            "evaluation_basis": "synthetic_dataset",
+            "latency_ms": latency_ms,
         }
 
-    def _explain(self, frame: pd.DataFrame, predicted: float) -> list[dict[str, Any]]:
+    # ------------------------------------------------------------- explanation
+    def _decompose(self, frame: pd.DataFrame, predicted: float) -> tuple[list[dict[str, Any]], float, float]:
+        """One-at-a-time counterfactual contributions against a benign baseline.
+
+        Each factor is recomputed by the live model (no hard-coded effects), so
+        the reported minutes are internally consistent with the prediction.
+        """
         row = frame.iloc[0].to_dict()
         perturbations: list[tuple[str, str, Any]] = []
-
         if row.get("traffic_density") != "Low":
-            perturbations.append(
-                (f"{row['traffic_density']} traffic density", "traffic_density", "Low")
-            )
+            perturbations.append((f"{row['traffic_density']} traffic density", "traffic_density", "Low"))
         if row.get("weather") not in (None, "Sunny"):
             perturbations.append((f"{row['weather']} weather", "weather", "Sunny"))
         if int(row.get("festival") or 0) == 1:
@@ -142,14 +178,20 @@ class PredictionEngine:
             perturbations.append(("Poor vehicle condition", "vehicle_condition", 9))
         if float(row.get("courier_rating") or 5) < 4.2:
             perturbations.append(("Courier inexperience", "courier_rating", 4.8))
+        if float(row.get("prep_time_min") or 0) > 18:
+            perturbations.append(("Extended kitchen prep", "prep_time_min", 8.0))
+
+        assert self._pipeline is not None
+        benign = frame.copy()
+        for _, column, safe_value in perturbations:
+            benign.loc[benign.index[0], column] = safe_value
+        baseline_prediction = float(self._pipeline.predict(benign)[0])
 
         factors: list[dict[str, Any]] = []
-        assert self._pipeline is not None
         for label, column, safe_value in perturbations:
             adjusted = frame.copy()
             adjusted.loc[adjusted.index[0], column] = safe_value
-            adjusted_prediction = float(self._pipeline.predict(adjusted)[0])
-            impact = predicted - adjusted_prediction
+            impact = predicted - float(self._pipeline.predict(adjusted)[0])
             if abs(impact) < 0.25:
                 continue
             factors.append(
@@ -157,27 +199,14 @@ class PredictionEngine:
                     "label": label,
                     "impact": round(impact, 1),
                     "direction": "delay" if impact > 0 else "gain",
+                    "feature": column,
                 }
             )
 
-        # Core travel + prep contribution, reported for transparency.
-        speed = {"Motorcycle": 27.0, "Scooter": 22.0, "Bicycle": 13.0}.get(row.get("vehicle_type"), 24.0)
-        distance = float(
-            haversine_km(row["pickup_lat"], row["pickup_lon"], row["dropoff_lat"], row["dropoff_lon"])
-        )
-        factors.append(
-            {
-                "label": f"{distance:.1f} km travel leg",
-                "impact": round(distance / speed * 60, 1),
-                "direction": "baseline",
-            }
-        )
-        prep = float(row.get("prep_time_min") or prep_minutes_for(str(row.get("order_type"))))
-        factors.append(
-            {"label": "Kitchen / packing prep", "impact": round(prep, 1), "direction": "baseline"}
-        )
         factors.sort(key=lambda item: item["impact"], reverse=True)
-        return factors
+        explained = sum(factor["impact"] for factor in factors)
+        residual = round((predicted - baseline_prediction) - explained, 1)
+        return factors, baseline_prediction, residual
 
     @staticmethod
     def _normalise(features: dict[str, Any]) -> dict[str, Any]:

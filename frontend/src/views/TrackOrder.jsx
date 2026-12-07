@@ -119,7 +119,7 @@ function Stepper({ order }) {
 
 export default function TrackOrder() {
   const { orderId } = useParams();
-  const { notify } = useApp();
+  const { notify, user, isStaff, isCourier } = useApp();
   const [order, setOrder] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
@@ -164,6 +164,10 @@ export default function TrackOrder() {
 
   const simulateArrival = async () => {
     if (!order) return;
+    if (!isStaff && !isCourier) {
+      notify("Sign in as a courier or dispatcher to move this delivery forward.", "info");
+      return;
+    }
     if (order.status === "COMPLETED") {
       notify("This delivery is already QR-verified and closed.", "error");
       return;
@@ -229,7 +233,12 @@ export default function TrackOrder() {
       : Math.min(97, Math.round((elapsed / Math.max(1, prediction.eta_minutes)) * 100));
   const remaining = Math.max(0, prediction.eta_minutes - elapsed);
   const variance = order.actual_minutes != null ? order.actual_minutes - prediction.eta_minutes : null;
-  const baselineFactors = prediction.factors.filter((factor) => factor.direction === "baseline");
+  const baselineFactors = prediction.baseline
+    ? [
+        { label: `${number(prediction.baseline.travel_minutes, 1)} km travel leg`, impact: prediction.baseline.travel_minutes, direction: "baseline" },
+        { label: "Kitchen / packing prep", impact: prediction.baseline.prep_minutes, direction: "baseline" },
+      ]
+    : prediction.factors.filter((factor) => factor.direction === "baseline");
   const delayFactors = prediction.factors.filter((factor) => factor.direction !== "baseline");
 
   return (
@@ -292,7 +301,7 @@ export default function TrackOrder() {
               </div>
               <div className="grid grid-cols-2 gap-2 text-right">
                 <div className="surface-card-soft px-3 py-2">
-                  <p className="text-[9.5px] uppercase tracking-[0.1em] text-muted">Confidence</p>
+                  <p className="text-[9.5px] uppercase tracking-[0.1em] text-muted">Typical range</p>
                   <p className="tabular mt-0.5 text-[12px] font-semibold text-ink">
                     ±{number((prediction.confidence_high - prediction.confidence_low) / 2, 1)} min
                   </p>
@@ -408,7 +417,7 @@ export default function TrackOrder() {
             </ul>
             <div className="mt-2 flex items-center justify-between border-t border-line pt-3">
               <span className="text-[11px] text-muted">Order total</span>
-              <span className="tabular font-display text-base font-semibold text-ink">{inr(order.subtotal)}</span>
+              <span className="tabular font-display text-base font-semibold text-ink">{inr(order.pricing?.total ?? order.subtotal)}</span>
             </div>
 
             <div className="mt-4 grid gap-2 sm:grid-cols-2">
@@ -507,13 +516,25 @@ export default function TrackOrder() {
                 </button>
                 <button
                   type="button"
-                  onClick={() => setVerifierOpen(true)}
+                  onClick={() => {
+                    if (!isStaff && !isCourier) {
+                      notify("Sign in as a courier or dispatcher to scan the delivery pass.", "info");
+                      return;
+                    }
+                    setVerifierOpen(true);
+                  }}
                   disabled={completed}
                   className="btn btn-secondary w-full"
                 >
-                  <QrCode size={14} /> Open courier QR scanner
+                  <QrCode size={14} /> {isStaff || isCourier ? "Open courier QR scanner" : "Courier sign-in required to scan"}
                 </button>
               </div>
+              {!user ? (
+                <p className="mt-2 text-center text-[10.5px] text-muted">
+                  Handoff completion is restricted to assigned couriers and dispatch staff. Only the QR pass holder can
+                  close this delivery.
+                </p>
+              ) : null}
 
               <p className="mt-2.5 text-center text-[10px] leading-relaxed text-muted">
                 {completed
