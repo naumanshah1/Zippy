@@ -1,0 +1,26 @@
+# Python
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+
+# Local database (re-seeded automatically on first run)
+backend/app/data/*.db
+backend/app/data/*.db-journal
+backend/app/data/*.db-wal
+backend/app/data/*.db-shm
+
+# Node
+frontend/node_modules/
+frontend/dist/
+npm-debug.log*
+
+# Environment & logs
+.env
+.env.local
+*.log
+
+# OS
+.DS_Store
+Thumbs.db
