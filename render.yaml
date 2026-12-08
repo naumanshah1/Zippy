@@ -1,20 +1,23 @@
 # One-click Render blueprint: one Docker service serves the FastAPI API and the
-# built React bundle from the same origin, with a persistent disk for the
-# SQLite database, uploads and ML artifacts.
+# built React bundle from the same origin.
 #
-# Deploy: Render dashboard → New → Blueprint → pick this repository.
+# This uses Render's FREE instance type, which has no persistent disk: the
+# container filesystem is writable but reset on every deploy/restart. The app
+# re-runs its migrations and demo seed on boot, so the storefront comes back
+# populated — but orders placed before a restart are lost.
+#
+# Want data to survive restarts? Either
+#   1. change `plan` to `starter` and re-enable the `disk:` block below, or
+#   2. keep the free plan and point ZIPPY_DATABASE_URL at a free hosted Postgres
+#      (e.g. Neon): postgresql+psycopg://USER:PASSWORD@HOST/DB?sslmode=require
 services:
   - type: web
     name: zippy-delivery
     runtime: docker
     dockerfilePath: ./Dockerfile
-    plan: starter
+    plan: free
     healthCheckPath: /api/health
     autoDeploy: true
-    disk:
-      name: zippy-data
-      mountPath: /var/zippy
-      sizeGB: 1
     envVars:
       - key: ZIPPY_ENV
         value: production
@@ -22,11 +25,17 @@ services:
         generateValue: true
       - key: ZIPPY_COOKIE_SECURE
         value: "true"
-      - key: ZIPPY_DATABASE_URL
-        value: sqlite:////var/zippy/zippy.db
-      - key: ZIPPY_UPLOADS_DIR
-        value: /var/zippy/uploads
       # Demo catalogue so the storefront is not empty on first boot.
       # Set to false for a private deployment, then seed your own stores.
       - key: ZIPPY_DEMO_DATA
         value: "true"
+    # Paid plan only — uncomment together with `plan: starter`:
+    # disk:
+    #   name: zippy-data
+    #   mountPath: /var/zippy
+    #   sizeGB: 1
+    # envVars (additions when the disk is enabled):
+    #   - key: ZIPPY_DATABASE_URL
+    #     value: sqlite:////var/zippy/zippy.db
+    #   - key: ZIPPY_UPLOADS_DIR
+    #     value: /var/zippy/uploads
