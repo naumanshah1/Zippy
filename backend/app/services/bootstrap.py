@@ -129,7 +129,7 @@ def seed_marketplace(db: Session) -> int:
             product.unit = f"{product.weight_g} g" if product.weight_g else "1 pack"
     db.commit()
 
-    if settings.is_production or not settings.demo_data:
+    if not settings.demo_data:
         return 0
 
     created = 0
@@ -217,7 +217,7 @@ def seed_marketplace(db: Session) -> int:
 
 def seed_users(db: Session) -> list[dict[str, str]]:
     """Create documented demo accounts outside production only."""
-    if settings.is_production or not settings.demo_data:
+    if not settings.demo_data:
         return []
     created: list[dict[str, str]] = []
     for email, name, role, courier_id in DEMO_USERS:
@@ -379,7 +379,7 @@ DEMO_ADDRESSES = {
 
 
 def seed_demo_orders(db: Session) -> int:
-    if not settings.demo_data or settings.is_production:
+    if not settings.demo_data:
         return 0
     if db.query(Order).count() > 0:
         return 0

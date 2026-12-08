@@ -108,7 +108,13 @@ class Settings:
 
     qr_ttl_hours: int = field(default_factory=lambda: _int("ZIPPY_QR_TTL_HOURS", 72))
     telemetry_retention_days: int = field(default_factory=lambda: _int("ZIPPY_TELEMETRY_RETENTION_DAYS", 30))
-    demo_data: bool = field(default_factory=lambda: _bool("ZIPPY_DEMO_DATA", True))
+    # Demo catalogue + demo logins: on by default in development, off in
+    # production unless explicitly requested with ZIPPY_DEMO_DATA=true.
+    demo_data: bool = field(
+        default_factory=lambda: _bool(
+            "ZIPPY_DEMO_DATA", os.getenv("ZIPPY_ENV", "development").strip().lower() != "production"
+        )
+    )
 
     razorpay_key_id: str = field(default_factory=lambda: os.getenv("RAZORPAY_KEY_ID", "").strip())
     razorpay_key_secret: str = field(default_factory=lambda: os.getenv("RAZORPAY_KEY_SECRET", "").strip())

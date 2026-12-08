@@ -489,7 +489,7 @@ def system_info(
         "security": {
             "secret_configured": bool(settings.secret_key),
             "cookie_secure": settings.cookie_secure,
-            "demo_data_enabled": settings.demo_data and not settings.is_production,
+            "demo_data_enabled": settings.demo_data,
         },
     }
 
