@@ -31,10 +31,9 @@ RUN useradd --create-home --uid 10001 zippy \
     && chown -R zippy:zippy /app /var/zippy
 USER zippy
 
-ENV PORT=8000
 EXPOSE 8000
-HEALTHCHECK --interval=30s --timeout=5s --start-period=25s --retries=3 \
-    CMD curl -fsS "http://127.0.0.1:${PORT}/api/health" || exit 1
+HEALTHCHECK --interval=30s --timeout=5s --start-period=60s --retries=5 \
+    CMD curl -fsS "http://127.0.0.1:${PORT:-8000}/api/health" || exit 1
 
 WORKDIR /app/backend
 # Shell form so managed hosts can inject PORT (Render, Railway, Fly, Cloud Run).

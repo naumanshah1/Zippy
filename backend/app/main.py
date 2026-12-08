@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import threading
 from contextlib import asynccontextmanager
 from pathlib import Path
 
@@ -39,10 +40,8 @@ logger = logging.getLogger("zippy.startup")
 
 
 def _startup_seed() -> None:
-    from app.migrate import run_migrations
     from app.services import bootstrap
 
-    run_migrations()
     db = SessionLocal()
     try:
         summary = bootstrap.seed_all(db)
@@ -63,16 +62,31 @@ def _startup_seed() -> None:
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    from app.migrate import run_migrations
+
     configure_logging()
     ws.hub.bind_loop(asyncio.get_running_loop())
+    # Uvicorn only opens its listening socket once this lifespan yields, so the
+    # blocking work is kept to the minimum a request could not survive without.
+    logger.info("startup: checking database schema")
+    try:
+        run_migrations()
+    except Exception:  # pragma: no cover - keeps the API reachable for diagnosis
+        logger.exception("startup migration failed")
+    logger.info("startup: preparing ETA model")
     try:
         get_engine().ensure_model()
     except Exception:  # pragma: no cover - training failure surfaces via /api/health
         logger.exception("model could not be prepared at startup")
-    try:
-        _startup_seed()
-    except Exception:  # pragma: no cover - keeps the API reachable for diagnosis
-        logger.exception("startup migration/seed failed")
+    logger.info("startup: opening the port; demo seed continues in the background")
+
+    def _bootstrap() -> None:
+        try:
+            _startup_seed()
+        except Exception:  # pragma: no cover - keeps the API reachable for diagnosis
+            logger.exception("startup seed failed")
+
+    threading.Thread(target=_bootstrap, name="zippy-seed", daemon=True).start()
     yield
 
 
