@@ -130,9 +130,7 @@ def create_app() -> FastAPI:
 
 def _mount_uploads(app: FastAPI) -> None:
     """Merchant product images uploaded through the portal."""
-    from app.core.settings import BACKEND_DIR
-
-    upload_dir = BACKEND_DIR / "app" / "uploads"
+    upload_dir = Path(settings.uploads_dir)
     upload_dir.mkdir(parents=True, exist_ok=True)
     app.mount("/uploads", StaticFiles(directory=upload_dir), name="uploads")
 

@@ -102,6 +102,10 @@ class Settings:
         ]
     )
 
+    uploads_dir: Path = field(
+        default_factory=lambda: Path(os.getenv("ZIPPY_UPLOADS_DIR", "").strip() or (APP_DIR / "uploads"))
+    )
+
     qr_ttl_hours: int = field(default_factory=lambda: _int("ZIPPY_QR_TTL_HOURS", 72))
     telemetry_retention_days: int = field(default_factory=lambda: _int("ZIPPY_TELEMETRY_RETENTION_DAYS", 30))
     demo_data: bool = field(default_factory=lambda: _bool("ZIPPY_DEMO_DATA", True))

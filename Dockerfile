@@ -27,13 +27,15 @@ COPY --from=frontend /app/frontend/dist frontend/dist
 
 # Run as an unprivileged user; data/ and artifacts/ are volume-backed.
 RUN useradd --create-home --uid 10001 zippy \
-    && mkdir -p backend/app/data backend/app/artifacts \
-    && chown -R zippy:zippy /app
+    && mkdir -p backend/app/data backend/app/artifacts /var/zippy \
+    && chown -R zippy:zippy /app /var/zippy
 USER zippy
 
+ENV PORT=8000
 EXPOSE 8000
 HEALTHCHECK --interval=30s --timeout=5s --start-period=25s --retries=3 \
-    CMD curl -fsS http://127.0.0.1:8000/api/health || exit 1
+    CMD curl -fsS "http://127.0.0.1:${PORT}/api/health" || exit 1
 
 WORKDIR /app/backend
-CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--proxy-headers", "--forwarded-allow-ips", "*"]
+# Shell form so managed hosts can inject PORT (Render, Railway, Fly, Cloud Run).
+CMD uvicorn app.main:app --host 0.0.0.0 --port "${PORT:-8000}" --proxy-headers --forwarded-allow-ips "*"
