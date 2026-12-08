@@ -19,6 +19,7 @@ from app.schemas import (
     AdminUserCreate,
     AdminUserUpdate,
     CourierUpsert,
+    MerchantDecision,
     ProductUpsert,
     SettingUpdate,
     ZoneUpsert,
@@ -491,3 +492,87 @@ def system_info(
             "demo_data_enabled": settings.demo_data and not settings.is_production,
         },
     }
+
+
+# ---------------------------------------------------------------- marketplace
+@router.get("/merchants")
+def list_merchants(
+    status: str | None = Query(default=None),
+    q: str | None = Query(default=None),
+    db: Session = Depends(deps.get_db),
+    viewer: User = Depends(deps.staff_user),
+):
+    from app.models import Product as ProductModel
+    from app.models import Store
+
+    query = db.query(Store)
+    if status and status != "ALL":
+        query = query.filter(Store.status == status)
+    if q:
+        needle = f"%{q.strip()}%"
+        query = query.filter(or_(Store.name.ilike(needle), Store.owner_id.in_(
+            db.query(User.id).filter(User.email.ilike(needle))
+        )))
+    rows = query.order_by(Store.created_at.desc()).all()
+    owners = {user.id: user for user in db.query(User).all()}
+    counts = dict(
+        db.query(ProductModel.store_id, func.count(ProductModel.id)).group_by(ProductModel.store_id).all()
+    )
+    return {
+        "stores": [
+            {
+                "id": row.id,
+                "name": row.name,
+                "category": row.category,
+                "city": row.city,
+                "status": row.status,
+                "owner": {
+                    "id": row.owner_id,
+                    "name": owners[row.owner_id].name if row.owner_id in owners else "",
+                    "email": owners[row.owner_id].email if row.owner_id in owners else "",
+                    "phone": owners[row.owner_id].phone if row.owner_id in owners else "",
+                },
+                "products": int(counts.get(row.id, 0)),
+                "rating": row.rating,
+                "created_at": row.created_at.isoformat() + "Z",
+                "approved_at": row.approved_at.isoformat() + "Z" if row.approved_at else None,
+                "rejection_reason": row.rejection_reason,
+            }
+            for row in rows
+        ],
+        "total": len(rows),
+    }
+
+
+@router.post("/merchants/{store_id}/decision")
+def decide_merchant(
+    store_id: str,
+    payload: MerchantDecision,
+    request: Request,
+    db: Session = Depends(deps.get_db),
+    viewer: User = Depends(deps.admin_user),
+):
+    from app.models import Store
+
+    store = db.get(Store, store_id)
+    if store is None:
+        raise NotFoundError("Store not found.")
+    store.status = payload.status
+    store.rejection_reason = payload.reason[:240]
+    if payload.status == "APPROVED":
+        store.approved_at = utcnow()
+        store.is_accepting_orders = True
+        store.temporarily_closed = False
+    else:
+        store.is_accepting_orders = False
+    db.commit()
+    audit.record(
+        db,
+        action=f"merchant.{payload.status.lower()}",
+        actor=viewer,
+        request=request,
+        entity_type="store",
+        entity_id=store.id,
+        detail={"status": payload.status, "reason": payload.reason},
+    )
+    return {"message": f"{store.name} is now {payload.status.replace('_', ' ').lower()}.", "status": store.status}

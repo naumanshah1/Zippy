@@ -87,6 +87,8 @@ class Address(Base):
     zone_id: Mapped[str] = mapped_column(String(40), index=True)
     phone: Mapped[str] = mapped_column(String(32), default="")
     instructions: Mapped[str] = mapped_column(String(240), default="")
+    landmark: Mapped[str] = mapped_column(String(120), default="")
+    pincode: Mapped[str] = mapped_column(String(12), default="")
     is_default: Mapped[bool] = mapped_column(Boolean, default=False)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
 
@@ -113,9 +115,15 @@ class Product(Base):
     __tablename__ = "products"
 
     id: Mapped[str] = mapped_column(String(60), primary_key=True)
+    store_id: Mapped[str] = mapped_column(String(60), default="", index=True)
     name: Mapped[str] = mapped_column(String(120))
     category: Mapped[str] = mapped_column(String(60), index=True)
+    category_slug: Mapped[str] = mapped_column(String(60), default="groceries", index=True)
+    brand: Mapped[str] = mapped_column(String(80), default="Zippy")
+    sku: Mapped[str] = mapped_column(String(80), default="")
+    unit: Mapped[str] = mapped_column(String(40), default="1 pack")
     price: Mapped[float] = mapped_column(Float)
+    mrp: Mapped[float] = mapped_column(Float, default=0)
     prep_time: Mapped[float] = mapped_column(Float, default=5)
     weight_g: Mapped[int] = mapped_column(Integer, default=0)
     emoji: Mapped[str] = mapped_column(String(16), default="📦")
@@ -123,6 +131,9 @@ class Product(Base):
     image_url: Mapped[str] = mapped_column(String(300), default="")
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)
     stock: Mapped[int] = mapped_column(Integer, default=999)
+    low_stock_threshold: Mapped[int] = mapped_column(Integer, default=5)
+    rating: Mapped[float] = mapped_column(Float, default=0)
+    review_count: Mapped[int] = mapped_column(Integer, default=0)
     updated_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow, onupdate=utcnow)
 
 
@@ -169,6 +180,11 @@ class Order(Base):
     customer_phone: Mapped[str] = mapped_column(String(40), default="")
     address: Mapped[str] = mapped_column(String(240), default="")
     notes: Mapped[str] = mapped_column(Text, default="")
+    store_id: Mapped[str] = mapped_column(String(60), default="", index=True)
+    store_name: Mapped[str] = mapped_column(String(120), default="")
+    merchant_accepted_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    packed_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    rejection_reason: Mapped[str] = mapped_column(String(200), default="")
     zone_id: Mapped[str] = mapped_column(String(40), index=True)
     zone_name: Mapped[str] = mapped_column(String(80))
     city_type: Mapped[str] = mapped_column(String(20), default="Urban")
@@ -181,6 +197,8 @@ class Order(Base):
     items: Mapped[list] = mapped_column(JSON, default=list)
     item_count: Mapped[int] = mapped_column(Integer, default=1)
     subtotal: Mapped[float] = mapped_column(Float, default=0)
+    discount: Mapped[float] = mapped_column(Float, default=0)
+    offer_code: Mapped[str] = mapped_column(String(40), default="")
     delivery_fee: Mapped[float] = mapped_column(Float, default=0)
     tax: Mapped[float] = mapped_column(Float, default=0)
     total: Mapped[float] = mapped_column(Float, default=0)
@@ -435,3 +453,150 @@ class PredictionLog(Base):
 
 
 Index("ix_prediction_created_version", PredictionLog.created_at, PredictionLog.model_version)
+
+
+STORE_STATUSES = ("PENDING", "UNDER_REVIEW", "APPROVED", "REJECTED", "SUSPENDED")
+
+
+class Store(Base):
+    """A neighbourhood shop that sells through Zippy."""
+
+    __tablename__ = "stores"
+
+    id: Mapped[str] = mapped_column(String(60), primary_key=True)
+    owner_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    name: Mapped[str] = mapped_column(String(120), index=True)
+    tagline: Mapped[str] = mapped_column(String(160), default="")
+    description: Mapped[str] = mapped_column(Text, default="")
+    category: Mapped[str] = mapped_column(String(60), default="Groceries", index=True)
+    category_slug: Mapped[str] = mapped_column(String(60), default="groceries", index=True)
+    logo_url: Mapped[str] = mapped_column(String(300), default="")
+    banner_url: Mapped[str] = mapped_column(String(300), default="")
+    phone: Mapped[str] = mapped_column(String(32), default="")
+    email: Mapped[str] = mapped_column(String(200), default="")
+    address_line: Mapped[str] = mapped_column(String(240), default="")
+    city: Mapped[str] = mapped_column(String(80), default="Bengaluru")
+    state: Mapped[str] = mapped_column(String(80), default="Karnataka")
+    pincode: Mapped[str] = mapped_column(String(12), default="")
+    zone_id: Mapped[str] = mapped_column(String(40), default="indiranagar", index=True)
+    lat: Mapped[float] = mapped_column(Float, default=12.9719)
+    lon: Mapped[float] = mapped_column(Float, default=77.6412)
+    opens_at: Mapped[str] = mapped_column(String(5), default="08:00")
+    closes_at: Mapped[str] = mapped_column(String(5), default="23:00")
+    status: Mapped[str] = mapped_column(String(20), default="PENDING", index=True)
+    gst_number: Mapped[str] = mapped_column(String(20), default="")
+    business_info: Mapped[str] = mapped_column(String(240), default="")
+    min_order: Mapped[float] = mapped_column(Float, default=99)
+    prep_minutes: Mapped[int] = mapped_column(Integer, default=12)
+    commission_rate: Mapped[float] = mapped_column(Float, default=0.12)
+    rating: Mapped[float] = mapped_column(Float, default=0)
+    review_count: Mapped[int] = mapped_column(Integer, default=0)
+    is_accepting_orders: Mapped[bool] = mapped_column(Boolean, default=True)
+    temporarily_closed: Mapped[bool] = mapped_column(Boolean, default=False)
+    rejection_reason: Mapped[str] = mapped_column(String(240), default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow, index=True)
+    approved_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow, onupdate=utcnow)
+
+
+class ProductCategory(Base):
+    __tablename__ = "product_categories"
+
+    id: Mapped[str] = mapped_column(String(60), primary_key=True)
+    name: Mapped[str] = mapped_column(String(80))
+    image_url: Mapped[str] = mapped_column(String(300), default="")
+    icon: Mapped[str] = mapped_column(String(16), default="🛒")
+    sort_order: Mapped[int] = mapped_column(Integer, default=0)
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True)
+
+
+class WishlistItem(Base):
+    __tablename__ = "wishlist_items"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    product_id: Mapped[str] = mapped_column(String(60), index=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+
+
+class Review(Base):
+    __tablename__ = "reviews"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    order_id: Mapped[str | None] = mapped_column(
+        ForeignKey("orders.id", ondelete="SET NULL"), nullable=True, index=True
+    )
+    store_id: Mapped[str] = mapped_column(String(60), default="", index=True)
+    product_id: Mapped[str | None] = mapped_column(String(60), nullable=True, index=True)
+    rating: Mapped[int] = mapped_column(Integer, default=5)
+    comment: Mapped[str] = mapped_column(String(600), default="")
+    author_name: Mapped[str] = mapped_column(String(120), default="")
+    merchant_reply: Mapped[str] = mapped_column(String(600), default="")
+    replied_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    reported: Mapped[bool] = mapped_column(Boolean, default=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow, index=True)
+
+
+Index("ix_reviews_store_product", Review.store_id, Review.product_id)
+
+
+class InventoryTransaction(Base):
+    __tablename__ = "inventory_transactions"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    product_id: Mapped[str] = mapped_column(String(60), index=True)
+    store_id: Mapped[str] = mapped_column(String(60), default="", index=True)
+    delta: Mapped[int] = mapped_column(Integer)
+    balance: Mapped[int] = mapped_column(Integer, default=0)
+    reason: Mapped[str] = mapped_column(String(60), default="adjustment")
+    order_id: Mapped[str | None] = mapped_column(String(40), nullable=True)
+    actor_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow, index=True)
+
+
+class Refund(Base):
+    __tablename__ = "refunds"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    order_id: Mapped[str] = mapped_column(ForeignKey("orders.id", ondelete="CASCADE"), index=True)
+    payment_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    amount: Mapped[float] = mapped_column(Float, default=0)
+    reason: Mapped[str] = mapped_column(String(240), default="")
+    status: Mapped[str] = mapped_column(String(20), default="pending", index=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+    processed_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+
+
+class StoreOffer(Base):
+    """Merchant-funded discount, validated server-side at checkout."""
+
+    __tablename__ = "store_offers"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    store_id: Mapped[str] = mapped_column(String(60), index=True)
+    title: Mapped[str] = mapped_column(String(120))
+    code: Mapped[str] = mapped_column(String(40), default="")
+    discount_type: Mapped[str] = mapped_column(String(10), default="percent")
+    value: Mapped[float] = mapped_column(Float, default=0)
+    min_order: Mapped[float] = mapped_column(Float, default=0)
+    product_id: Mapped[str | None] = mapped_column(String(60), nullable=True)
+    starts_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    ends_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True, index=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+
+
+class Settlement(Base):
+    __tablename__ = "settlements"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    store_id: Mapped[str] = mapped_column(String(60), index=True)
+    period_start: Mapped[datetime] = mapped_column(DateTime)
+    period_end: Mapped[datetime] = mapped_column(DateTime)
+    gross: Mapped[float] = mapped_column(Float, default=0)
+    commission: Mapped[float] = mapped_column(Float, default=0)
+    net: Mapped[float] = mapped_column(Float, default=0)
+    status: Mapped[str] = mapped_column(String(20), default="pending", index=True)
+    reference: Mapped[str] = mapped_column(String(80), default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)

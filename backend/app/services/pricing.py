@@ -11,7 +11,8 @@ from typing import Any
 from sqlalchemy.orm import Session
 
 from app.core.errors import ValidationError
-from app.models import Product
+from app.db import utcnow
+from app.models import Product, StoreOffer
 from app.services import catalog, settings_store
 
 
@@ -19,6 +20,8 @@ from app.services import catalog, settings_store
 class Quote:
     items: list[dict[str, Any]]
     subtotal: float
+    discount: float
+    offer_code: str
     delivery_fee: float
     tax: float
     total: float
@@ -31,6 +34,8 @@ class Quote:
     def as_dict(self) -> dict[str, Any]:
         return {
             "subtotal": self.subtotal,
+            "discount": self.discount,
+            "offer_code": self.offer_code,
             "delivery_fee": self.delivery_fee,
             "tax": self.tax,
             "total": self.total,
@@ -40,7 +45,43 @@ class Quote:
         }
 
 
-def quote_cart(db: Session, items: list[dict[str, Any]], zone: dict[str, Any]) -> Quote:
+def active_offer(db: Session, store_id: str, subtotal: float, product_ids: list[str]) -> StoreOffer | None:
+    """Best live offer for the cart. Expiry and minimums are enforced here, not in the UI."""
+    if not store_id:
+        return None
+    now = utcnow()
+    rows = (
+        db.query(StoreOffer)
+        .filter(StoreOffer.store_id == store_id, StoreOffer.is_active.is_(True))
+        .order_by(StoreOffer.id.desc())
+        .all()
+    )
+    best: tuple[float, StoreOffer] | None = None
+    for offer in rows:
+        if offer.starts_at and offer.starts_at > now:
+            continue
+        if offer.ends_at and offer.ends_at < now:
+            continue
+        if subtotal < (offer.min_order or 0):
+            continue
+        if offer.product_id and offer.product_id not in product_ids:
+            continue
+        amount = subtotal * (offer.value / 100) if offer.discount_type == "percent" else offer.value
+        amount = round(min(amount, subtotal), 2)
+        if amount <= 0:
+            continue
+        if best is None or amount > best[0]:
+            best = (amount, offer)
+    return best[1] if best else None
+
+
+def quote_cart(
+    db: Session,
+    items: list[dict[str, Any]],
+    zone: dict[str, Any],
+    *,
+    store_id: str | None = None,
+) -> Quote:
     if not items:
         raise ValidationError("Your cart is empty.")
 
@@ -70,6 +111,10 @@ def quote_cart(db: Session, items: list[dict[str, Any]], zone: dict[str, Any]) -
                 "name": product["name"],
                 "emoji": product.get("emoji", "📦"),
                 "category": product["category"],
+                "brand": product.get("brand", ""),
+                "unit": product.get("unit", ""),
+                "image_url": product.get("image_url", ""),
+                "mrp": float(product.get("mrp") or 0),
                 "price": float(product["price"]),
                 "quantity": quantity,
                 "line_total": line_total,
@@ -82,6 +127,18 @@ def quote_cart(db: Session, items: list[dict[str, Any]], zone: dict[str, Any]) -
         prep = max(prep, float(product.get("prep_time", 5)))
         total_qty += quantity
 
+    resolved_ids = [row["product_id"] for row in resolved]
+    offer = active_offer(db, store_id or "", subtotal, resolved_ids)
+    discount = 0.0
+    offer_code = ""
+    if offer is not None:
+        discount = (
+            round(subtotal * (offer.value / 100), 2)
+            if offer.discount_type == "percent"
+            else round(min(offer.value, subtotal), 2)
+        )
+        offer_code = offer.code or f"OFFER{offer.id}"
+
     tax_value = settings_store.get_value(db, "finance.tax_rate")
     tax_rate = float(tax_value if tax_value is not None else 0.05)
     threshold_value = settings_store.get_value(db, "finance.free_delivery_threshold")
@@ -93,13 +150,16 @@ def quote_cart(db: Session, items: list[dict[str, Any]], zone: dict[str, Any]) -
 
     subtotal = round(subtotal, 2)
     delivery_fee = round(delivery_fee, 2)
-    tax = round(subtotal * tax_rate, 2)
-    total = round(subtotal + delivery_fee + tax, 2)
+    taxable = max(0.0, subtotal - discount)
+    tax = round(taxable * tax_rate, 2)
+    total = round(taxable + delivery_fee + tax, 2)
     prep_time = round(min(45.0, prep + max(0, total_qty - 1) * 1.5), 1)
 
     return Quote(
         items=resolved,
         subtotal=subtotal,
+        discount=discount,
+        offer_code=offer_code,
         delivery_fee=delivery_fee,
         tax=tax,
         total=total,

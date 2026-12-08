@@ -58,10 +58,35 @@ async function rawRequest(path, { method = "GET", body, headers = {}, signal } =
   return { response, data: parseBody(text) };
 }
 
+const RETRYABLE = new Set([502, 503, 504]);
+
+/** GETs are retried briefly so a page opened while the API is booting still loads. */
+async function rawRequestWithRetry(path, options) {
+  const canRetry = (options.method || "GET").toUpperCase() === "GET";
+  const attempts = canRetry ? 4 : 1;
+  let lastError;
+  for (let attempt = 0; attempt < attempts; attempt += 1) {
+    try {
+      const result = await rawRequest(path, options);
+      if (attempt < attempts - 1 && RETRYABLE.has(result.response.status)) {
+        await new Promise((resolve) => window.setTimeout(resolve, 800 * (attempt + 1)));
+        continue;
+      }
+      return result;
+    } catch (error) {
+      lastError = error;
+      if (attempt < attempts - 1) {
+        await new Promise((resolve) => window.setTimeout(resolve, 800 * (attempt + 1)));
+      }
+    }
+  }
+  throw lastError;
+}
+
 async function request(path, options = {}, retried = false) {
   let result;
   try {
-    result = await rawRequest(path, options);
+    result = await rawRequestWithRetry(path, options);
   } catch {
     throw new ApiError("The Zippy API is unreachable. Check your connection and retry.", { status: 0 });
   }
@@ -128,6 +153,7 @@ export const api = {
   confirmPasswordReset: (payload) => post("/api/auth/password-reset/confirm", payload),
   addresses: () => request("/api/auth/addresses"),
   createAddress: (payload) => post("/api/auth/addresses", payload),
+  updateAddress: (id, payload) => patch(`/api/auth/addresses/${id}`, payload),
   deleteAddress: (id) => del(`/api/auth/addresses/${id}`),
   notifications: (params = {}) => request(`/api/auth/notifications${query(params)}`),
   markNotificationRead: (id) => post(`/api/auth/notifications/${id}/read`),
@@ -224,6 +250,58 @@ export const api = {
 
   // ------------------------------------------------------------- realtime
   realtimeTicket: () => post("/api/realtime/ticket"),
+
+  // ------------------------------------------------------------ marketplace
+  shopHome: (zoneId = "") => request(`/api/shop/home${query({ zone_id: zoneId })}`),
+  shopCategories: () => request("/api/shop/categories"),
+  shopProducts: (params = {}) => request(`/api/shop/products${query(params)}`),
+  shopProduct: (id) => request(`/api/shop/products/${encodeURIComponent(id)}`),
+  shopStores: (params = {}) => request(`/api/shop/stores${query(params)}`),
+  shopStore: (id) => request(`/api/shop/stores/${encodeURIComponent(id)}`),
+  wishlist: () => request("/api/wishlist"),
+  addWishlist: (productId) => post("/api/wishlist", { product_id: productId }),
+  removeWishlist: (productId) => del(`/api/wishlist/${encodeURIComponent(productId)}`),
+  createReview: (payload) => post("/api/reviews", payload),
+  accountPayments: () => request("/api/account/payments"),
+
+  // --------------------------------------------------------------- merchant
+  merchantRegister: (payload) => post("/api/merchant/register", payload),
+  merchantMe: () => request("/api/merchant/me"),
+  merchantDashboard: () => request("/api/merchant/dashboard"),
+  merchantOrders: (params = {}) => request(`/api/merchant/orders${query(params)}`),
+  merchantAccept: (code) => post(`/api/merchant/orders/${encodeURIComponent(code)}/accept`),
+  merchantReject: (code, reason) =>
+    post(`/api/merchant/orders/${encodeURIComponent(code)}/reject`, { reason }),
+  merchantPreparing: (code) => post(`/api/merchant/orders/${encodeURIComponent(code)}/preparing`),
+  merchantPacked: (code) => post(`/api/merchant/orders/${encodeURIComponent(code)}/packed`),
+  merchantProducts: (params = {}) => request(`/api/merchant/products${query(params)}`),
+  merchantCreateProduct: (payload) => post("/api/merchant/products", payload),
+  merchantUpdateProduct: (id, payload) => patch(`/api/merchant/products/${encodeURIComponent(id)}`, payload),
+  merchantArchiveProduct: (id) => del(`/api/merchant/products/${encodeURIComponent(id)}`),
+  merchantStock: (id, payload) => post(`/api/merchant/products/${encodeURIComponent(id)}/stock`, payload),
+  merchantInventory: () => request("/api/merchant/inventory"),
+  merchantUpdateStore: (payload) => patch("/api/merchant/store", payload),
+  merchantEarnings: () => request("/api/merchant/earnings"),
+  merchantAnalytics: () => request("/api/merchant/analytics"),
+  merchantReviews: () => request("/api/merchant/reviews"),
+  merchantReplyReview: (id, message) =>
+    post(`/api/merchant/reviews/${encodeURIComponent(id)}/reply`, { message }),
+  merchantReportReview: (id, reason) =>
+    post(`/api/merchant/reviews/${encodeURIComponent(id)}/report`, { reason }),
+  merchantOffers: () => request("/api/merchant/offers"),
+  merchantCreateOffer: (payload) => post("/api/merchant/offers", payload),
+  merchantUpdateOffer: (id, payload) => patch(`/api/merchant/offers/${encodeURIComponent(id)}`, payload),
+  merchantUpload: (file, kind = "product") => {
+    const form = new FormData();
+    form.append("file", file);
+    form.append("kind", kind);
+    return request("/api/merchant/uploads", { method: "POST", body: form });
+  },
+
+  // ------------------------------------------------------------------ admin
+  adminMerchants: (params = {}) => request(`/api/admin/merchants${query(params)}`),
+  adminMerchantDecision: (storeId, payload) =>
+    post(`/api/admin/merchants/${encodeURIComponent(storeId)}/decision`, payload),
 };
 
 export { put };

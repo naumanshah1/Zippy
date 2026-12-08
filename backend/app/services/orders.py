@@ -8,11 +8,11 @@ from typing import Any
 from sqlalchemy import or_
 from sqlalchemy.orm import Session, selectinload
 
-from app.core.errors import ConflictError, NotFoundError
+from app.core.errors import ConflictError, NotFoundError, ValidationError
 from app.db import iso, utcnow
 from app.ml.engine import get_engine
-from app.models import Courier, Order, OrderEvent, TelemetryEvent, User
-from app.services import catalog, lifecycle, notifications, pricing, qr, settings_store
+from app.models import Courier, Order, OrderEvent, Store, TelemetryEvent, User
+from app.services import catalog, inventory, lifecycle, notifications, pricing, qr, settings_store
 
 IST = timezone(timedelta(hours=5, minutes=30))
 
@@ -77,18 +77,21 @@ def build_order(
     user: User | None = None,
     created_at: datetime | None = None,
     payment_method: str = "COD",
+    store: Store | None = None,
 ) -> Order:
-    quote = pricing.quote_cart(db, items, zone)
+    quote = pricing.quote_cart(db, items, zone, store_id=store.id if store else None)
     now = created_at or utcnow()
     now_ist = now.replace(tzinfo=UTC).astimezone(IST)
     festival_active = bool(festival or settings_store.get_value(db, "ops.festival_mode"))
     sla_buffer = int(settings_store.get_value(db, "ops.sla_buffer_minutes") or 0)
 
+    pickup_lat = store.lat if store is not None else zone["hub_lat"]
+    pickup_lon = store.lon if store is not None else zone["hub_lon"]
     features = {
         "courier_age": courier["age"],
         "courier_rating": courier["rating"],
-        "pickup_lat": zone["hub_lat"],
-        "pickup_lon": zone["hub_lon"],
+        "pickup_lat": pickup_lat,
+        "pickup_lon": pickup_lon,
         "dropoff_lat": zone["lat"],
         "dropoff_lon": zone["lon"],
         "order_date": now_ist.strftime("%Y-%m-%d"),
@@ -115,17 +118,21 @@ def build_order(
         customer_phone=customer.get("phone") or "",
         address=customer.get("address") or f"{zone['name']}, Bengaluru",
         notes=customer.get("notes") or "",
+        store_id=store.id if store else "",
+        store_name=store.name if store else "Zippy Express",
         zone_id=zone["id"],
         zone_name=zone["name"],
         city_type=zone["city_type"],
-        pickup_label=zone["hub"],
-        pickup_lat=zone["hub_lat"],
-        pickup_lon=zone["hub_lon"],
+        pickup_label=store.name if store else zone["hub"],
+        pickup_lat=pickup_lat,
+        pickup_lon=pickup_lon,
         dropoff_lat=zone["lat"],
         dropoff_lon=zone["lon"],
         items=quote.items,
         item_count=quote.item_count,
         subtotal=quote.subtotal,
+        discount=quote.discount,
+        offer_code=quote.offer_code,
         delivery_fee=quote.delivery_fee,
         tax=quote.tax,
         total=quote.total,
@@ -161,6 +168,7 @@ def build_order(
     )
     db.add(order)
     db.flush()
+    inventory.reserve_for_order(db, quote.items, order.id, actor=user)
     qr.ensure_credential(db, order, commit=False)
     db.add(
         OrderEvent(
@@ -172,7 +180,12 @@ def build_order(
             actor_role=user.role if user else "CUSTOMER",
             source="storefront",
             note=f"{quote.item_count} item(s) for {zone['name']}",
-            detail={"total": quote.total, "payment_method": payment_method},
+            detail={
+                "total": quote.total,
+                "payment_method": payment_method,
+                "store_id": order.store_id,
+                "discount": quote.discount,
+            },
         )
     )
     db.commit()
@@ -180,9 +193,28 @@ def build_order(
     return order
 
 
+def resolve_store(db: Session, store_id: str) -> Store:
+    store = db.get(Store, store_id)
+    if store is None or store.status != "APPROVED":
+        raise NotFoundError("That store is not available on Zippy yet.")
+    if not store.is_accepting_orders or store.temporarily_closed:
+        raise ConflictError("This store has paused new orders. Try again shortly.", code="store_closed")
+    return store
+
+
 def create_order(db: Session, request: Any, user: User | None) -> Order:
     zone = catalog.get_zone(db, request.zone_id)
     items = [item.model_dump() for item in request.items]
+    store = None
+    store_id = (getattr(request, "store_id", "") or "").strip()
+    if store_id:
+        store = resolve_store(db, store_id)
+        from app.models import Product
+
+        for item in items:
+            row = db.get(Product, item["product_id"])
+            if row is None or row.store_id != store.id:
+                raise ValidationError("Every item in the cart must come from the selected store.")
     courier = catalog.pick_courier(db, vehicle_type=request.vehicle_type)
     order = build_order(
         db,
@@ -202,6 +234,7 @@ def create_order(db: Session, request: Any, user: User | None) -> Order:
         courier=courier,
         user=user,
         payment_method=request.payment_method,
+        store=store,
     )
     notifications.notify_order(
         db,
@@ -270,7 +303,10 @@ def serialize_order(
     tracking_path: list[TelemetryEvent] | None = None,
 ) -> dict[str, Any]:
     credential = order.qr_credential
-    qr_payload = qr.payload_for(order, credential) if credential else order.qr_payload
+    # The pass is a bearer credential: it is only ever returned to the owning
+    # customer, the assigned courier or staff — never to a public viewer.
+    reveal_qr = include_qr or not public_view
+    qr_payload = qr.payload_for(order, credential) if (credential and reveal_qr) else ""
     payload: dict[str, Any] = {
         "id": order.id,
         "code": order.code,
@@ -283,6 +319,10 @@ def serialize_order(
             "notes": "" if public_view else order.notes,
         },
         "zone": {"id": order.zone_id, "name": order.zone_name, "city_type": order.city_type},
+        "store": {
+            "id": order.store_id,
+            "name": order.store_name or "Zippy Express",
+        },
         "pickup": {"label": order.pickup_label, "lat": order.pickup_lat, "lon": order.pickup_lon},
         "dropoff": {"lat": order.dropoff_lat, "lon": order.dropoff_lon},
         "items": order.items or [],
@@ -293,6 +333,8 @@ def serialize_order(
         "prep_time_min": order.prep_time_min,
         "pricing": {
             "subtotal": order.subtotal,
+            "discount": order.discount or 0,
+            "offer_code": order.offer_code or "",
             "delivery_fee": order.delivery_fee,
             "tax": order.tax,
             "total": order.total,

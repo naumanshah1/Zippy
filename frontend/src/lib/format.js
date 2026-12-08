@@ -50,25 +50,60 @@ export const timeAgo = (iso) => {
 
 export const STATUS = {
   PRE_DELIVERY: {
-    label: "Pre-Delivery",
-    short: "Pre-Delivery",
+    label: "Order placed",
+    short: "Confirming",
     tone: "accent",
-    helper: "Validated & courier assigned",
+    helper: "Waiting for the store to accept",
     step: 0,
   },
-  IN_TRANSIT: {
-    label: "In-Transit",
-    short: "Out for delivery",
-    tone: "warn",
-    helper: "Courier on the way",
+  CONFIRMED: {
+    label: "Store confirmed",
+    short: "Confirmed",
+    tone: "brand",
+    helper: "The store is packing your order",
     step: 1,
   },
-  COMPLETED: {
-    label: "Post-Delivery",
-    short: "Completed",
-    tone: "success",
-    helper: "QR verified & handoff complete",
+  PREPARING: {
+    label: "Preparing",
+    short: "Preparing",
+    tone: "brand",
+    helper: "Being packed right now",
     step: 2,
+  },
+  PACKED: {
+    label: "Packed",
+    short: "Packed",
+    tone: "accent",
+    helper: "Waiting for a delivery partner",
+    step: 3,
+  },
+  IN_TRANSIT: {
+    label: "Out for delivery",
+    short: "On the way",
+    tone: "warn",
+    helper: "Your delivery partner is on the way",
+    step: 4,
+  },
+  COMPLETED: {
+    label: "Delivered",
+    short: "Delivered",
+    tone: "success",
+    helper: "Handed over and verified",
+    step: 5,
+  },
+  CANCELLED: {
+    label: "Cancelled",
+    short: "Cancelled",
+    tone: "danger",
+    helper: "This order was cancelled",
+    step: 0,
+  },
+  FAILED: {
+    label: "Delivery failed",
+    short: "Failed",
+    tone: "danger",
+    helper: "The courier could not complete this delivery",
+    step: 0,
   },
 };
 

@@ -22,7 +22,9 @@ def _dispatched_order(client) -> tuple[dict, dict[str, str], dict[str, str]]:
         json={"courier_id": courier_id},
     )
     assert dispatched.status_code == 200, dispatched.text
-    detail = client.get(f"/api/orders/{order['id']}").json()
+    # The pass is a bearer credential: fetch it as the signed-in courier/dispatcher.
+    detail = client.get(f"/api/orders/{order['id']}", headers=courier).json()
+    assert detail["qr"]["payload"], "courier should receive the delivery pass"
     return detail, dispatcher, courier
 
 

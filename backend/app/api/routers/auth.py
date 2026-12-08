@@ -27,6 +27,7 @@ from app.db import utcnow
 from app.models import Address, Notification, PasswordResetToken, RefreshToken, User
 from app.schemas import (
     AddressCreate,
+    AddressUpdate,
     ChangePasswordRequest,
     LoginRequest,
     PasswordResetConfirm,
@@ -287,7 +288,12 @@ def request_password_reset(
         dedupe_key=f"password_reset:{user.id}:{token[:8]}",
     )
     audit.record(db, action="auth.password_reset_requested", actor=user, request=request, entity_type="user", entity_id=user.id)
-    return {"message": "If that email exists, a reset link has been sent."}
+    response = {"message": "If that email exists, a reset link has been sent."}
+    if not settings.email_configured and not settings.is_production:
+        # No mail provider on this deployment: return the one-time code so the
+        # reset flow can actually be completed instead of dead-ending.
+        response["dev_code"] = token
+    return response
 
 
 @router.post("/password-reset/confirm")
@@ -359,6 +365,40 @@ def create_address(
     db.commit()
     db.refresh(row)
     return {"id": row.id, "message": "Address saved."}
+
+
+@router.patch("/addresses/{address_id}")
+def update_address(
+    address_id: int,
+    payload: AddressUpdate,
+    user: User = Depends(deps.current_user),
+    db: Session = Depends(deps.get_db),
+):
+    row = db.query(Address).filter(Address.id == address_id, Address.user_id == user.id).first()
+    if row is None:
+        raise NotFoundError("Address not found.")
+    data = payload.model_dump(exclude_unset=True)
+    if data.get("zone_id"):
+        catalog.get_zone(db, data["zone_id"])
+    if data.get("is_default"):
+        db.query(Address).filter(Address.user_id == user.id, Address.id != row.id).update({"is_default": False})
+    for key, value in data.items():
+        setattr(row, key, value)
+    db.commit()
+    db.refresh(row)
+    return {
+        "address": {
+            "id": row.id,
+            "label": row.label,
+            "line1": row.line1,
+            "zone_id": row.zone_id,
+            "phone": row.phone,
+            "instructions": row.instructions,
+            "landmark": row.landmark,
+            "pincode": row.pincode,
+            "is_default": row.is_default,
+        }
+    }
 
 
 @router.delete("/addresses/{address_id}", status_code=204)

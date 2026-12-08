@@ -266,3 +266,4 @@ EXCEPTION_REASONS = [
 ZONE_BY_ID = {zone["id"]: zone for zone in ZONES}
 PRODUCT_BY_ID = {product["id"]: product for product in PRODUCTS}
 COURIER_BY_ID = {courier["id"]: courier for courier in COURIERS}
+

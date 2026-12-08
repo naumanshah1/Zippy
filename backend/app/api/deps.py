@@ -83,6 +83,7 @@ def require_min_role(minimum: str):
     return dependency
 
 
+merchant_user = require_roles("MERCHANT")
 staff_user = require_roles(*STAFF_ROLES)
 ops_user = require_roles(*OPS_ROLES)
 admin_user = require_roles(*ADMIN_ROLES)

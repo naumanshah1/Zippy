@@ -16,15 +16,23 @@ from app.db import utcnow
 from app.models import Order, OrderEvent, User
 
 STATUS_LABELS = {
-    "PRE_DELIVERY": "Pre-Delivery",
-    "IN_TRANSIT": "In-Transit",
-    "COMPLETED": "Post-Delivery",
+    "PRE_DELIVERY": "Placed",
+    "CONFIRMED": "Confirmed by store",
+    "PREPARING": "Preparing",
+    "PACKED": "Packed · awaiting pickup",
+    "IN_TRANSIT": "Out for delivery",
+    "COMPLETED": "Delivered",
     "CANCELLED": "Cancelled",
-    "FAILED": "Failed",
+    "FAILED": "Delivery failed",
 }
 
+# PRE_DELIVERY -> IN_TRANSIT stays valid so couriers and dispatch keep working
+# on orders that a store has not stepped through the merchant flow.
 ALLOWED_TRANSITIONS: dict[str, set[str]] = {
-    "PRE_DELIVERY": {"IN_TRANSIT", "CANCELLED", "FAILED"},
+    "PRE_DELIVERY": {"CONFIRMED", "IN_TRANSIT", "CANCELLED", "FAILED"},
+    "CONFIRMED": {"PREPARING", "PACKED", "IN_TRANSIT", "CANCELLED"},
+    "PREPARING": {"PACKED", "IN_TRANSIT", "CANCELLED"},
+    "PACKED": {"IN_TRANSIT", "CANCELLED"},
     "IN_TRANSIT": {"COMPLETED", "CANCELLED", "FAILED"},
     "COMPLETED": set(),
     "CANCELLED": set(),
@@ -32,6 +40,7 @@ ALLOWED_TRANSITIONS: dict[str, set[str]] = {
 }
 
 TERMINAL_STATUSES = {"COMPLETED", "CANCELLED", "FAILED"}
+ACTIVE_STATUSES = ("PRE_DELIVERY", "CONFIRMED", "PREPARING", "PACKED", "IN_TRANSIT")
 
 
 def can_transition(current: str, target: str) -> bool:

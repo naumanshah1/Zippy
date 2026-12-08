@@ -20,18 +20,29 @@ ROLE_OPS_MANAGER = "OPS_MANAGER"
 ROLE_DISPATCHER = "DISPATCHER"
 ROLE_COURIER = "COURIER"
 ROLE_CUSTOMER = "CUSTOMER"
+ROLE_MERCHANT = "MERCHANT"
 
-ROLES = [ROLE_SUPER_ADMIN, ROLE_OPS_MANAGER, ROLE_DISPATCHER, ROLE_COURIER, ROLE_CUSTOMER]
+ROLES = [
+    ROLE_SUPER_ADMIN,
+    ROLE_OPS_MANAGER,
+    ROLE_DISPATCHER,
+    ROLE_COURIER,
+    ROLE_CUSTOMER,
+    ROLE_MERCHANT,
+]
 ROLE_LABELS = {
     ROLE_SUPER_ADMIN: "Super Administrator",
     ROLE_OPS_MANAGER: "Operations Manager",
     ROLE_DISPATCHER: "Dispatcher",
     ROLE_COURIER: "Courier",
     ROLE_CUSTOMER: "Customer",
+    ROLE_MERCHANT: "Merchant",
 }
-# Higher rank is strictly more privileged for the operational roles.
+# Higher rank is strictly more privileged for the operational roles. Merchants
+# sit outside the operational ladder: they only ever reach their own store.
 ROLE_RANK = {
     ROLE_CUSTOMER: 10,
+    ROLE_MERCHANT: 15,
     ROLE_COURIER: 20,
     ROLE_DISPATCHER: 30,
     ROLE_OPS_MANAGER: 40,

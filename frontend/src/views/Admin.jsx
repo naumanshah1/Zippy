@@ -9,6 +9,7 @@ import {
   RefreshCw,
   Settings2,
   ShieldCheck,
+  Store,
   Truck,
   UserRound,
 } from "lucide-react";
@@ -20,6 +21,7 @@ import { cx, dateTime, inr, number } from "../lib/format";
 const TABS = [
   { id: "overview", label: "System", icon: ShieldCheck },
   { id: "users", label: "Users", icon: UserRound },
+  { id: "merchants", label: "Merchants", icon: Store },
   { id: "catalog", label: "Catalog", icon: Boxes },
   { id: "zones", label: "Zones", icon: Building2 },
   { id: "couriers", label: "Couriers", icon: Truck },
@@ -63,6 +65,8 @@ export default function Admin() {
   const [couriers, setCouriers] = useState([]);
   const [settings, setSettings] = useState([]);
   const [audit, setAudit] = useState([]);
+  const [merchants, setMerchants] = useState([]);
+  const [merchantStatus, setMerchantStatus] = useState("ALL");
   const [busy, setBusy] = useState("");
   const [userForm, setUserForm] = useState({ name: "", email: "", role: "DISPATCHER", password: "" });
   const [productDraft, setProductDraft] = useState(null);
@@ -70,7 +74,7 @@ export default function Admin() {
 
   const loadAll = useCallback(async () => {
     try {
-      const [systemData, userData, productData, zoneData, courierData, settingData, auditData] = await Promise.all([
+      const [systemData, userData, productData, zoneData, courierData, settingData, auditData, merchantData] = await Promise.all([
         api.systemInfo(),
         api.adminUsers({ limit: 100 }),
         api.adminProducts(),
@@ -78,6 +82,7 @@ export default function Admin() {
         api.adminCouriers(),
         api.adminSettings(),
         api.auditLog({ limit: 80 }),
+        api.adminMerchants({ limit: 100 }),
       ]);
       setSystem(systemData);
       setUsers(userData.users);
@@ -86,6 +91,7 @@ export default function Admin() {
       setCouriers(courierData.couriers);
       setSettings(settingData.settings);
       setAudit(auditData.events);
+      setMerchants(merchantData.stores || []);
     } catch (error) {
       notify(error.message, "error");
     } finally {
@@ -263,6 +269,114 @@ ZIPPY_CORS_ORIGINS=https://your-domain`}
             </section>
           </div>
         </div>
+      ) : null}
+
+      {tab === "merchants" ? (
+        <section className="surface-card overflow-hidden">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line px-4 py-3">
+            <div>
+              <h2 className="font-display text-[15px] font-semibold text-ink">Merchant verification</h2>
+              <p className="text-[11px] text-muted">Approve shops before they appear in the storefront.</p>
+            </div>
+            <select className="field !w-auto !py-1 text-[11.5px]" value={merchantStatus} onChange={(event) => setMerchantStatus(event.target.value)}>
+              {["ALL", "PENDING", "UNDER_REVIEW", "APPROVED", "REJECTED", "SUSPENDED"].map((value) => (
+                <option key={value} value={value}>
+                  {value.replace("_", " ")}
+                </option>
+              ))}
+            </select>
+          </div>
+          <ul className="divide-y divide-line">
+            {merchants
+              .filter((row) => merchantStatus === "ALL" || row.status === merchantStatus)
+              .map((row) => (
+                <li key={row.id} className="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
+                  <div className="min-w-0">
+                    <p className="flex flex-wrap items-center gap-2 text-[12.5px] font-semibold text-ink">
+                      {row.name}
+                      <span
+                        className={cx(
+                          "chip",
+                          row.status === "APPROVED"
+                            ? "chip-success"
+                            : row.status === "REJECTED" || row.status === "SUSPENDED"
+                              ? "chip-danger"
+                              : "chip-warn",
+                        )}
+                      >
+                        {row.status.replace("_", " ")}
+                      </span>
+                    </p>
+                    <p className="text-[11px] text-muted">
+                      {row.category} · {row.city} · {row.products} products · joined {dateTime(row.created_at)}
+                    </p>
+                    <p className="text-[10.5px] text-muted">
+                      {row.owner.name} · {row.owner.email} {row.owner.phone ? `· ${row.owner.phone}` : ""}
+                    </p>
+                    {row.rejection_reason ? <p className="text-[10.5px] text-danger">Reason: {row.rejection_reason}</p> : null}
+                  </div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {row.status !== "APPROVED" ? (
+                      <button
+                        type="button"
+                        className="btn btn-primary btn-sm"
+                        onClick={async () => {
+                          try {
+                            await api.adminMerchantDecision(row.id, { status: "APPROVED", reason: "" });
+                            notify(`${row.name} approved and live.`);
+                            await loadAll();
+                          } catch (error) {
+                            notify(error.message, "error");
+                          }
+                        }}
+                      >
+                        Approve
+                      </button>
+                    ) : null}
+                    {row.status !== "SUSPENDED" && row.status === "APPROVED" ? (
+                      <button
+                        type="button"
+                        className="btn btn-secondary btn-sm"
+                        onClick={async () => {
+                          try {
+                            await api.adminMerchantDecision(row.id, { status: "SUSPENDED", reason: "Paused by Zippy operations" });
+                            notify(`${row.name} suspended.`);
+                            await loadAll();
+                          } catch (error) {
+                            notify(error.message, "error");
+                          }
+                        }}
+                      >
+                        Suspend
+                      </button>
+                    ) : null}
+                    {row.status !== "REJECTED" ? (
+                      <button
+                        type="button"
+                        className="btn btn-secondary btn-sm text-danger"
+                        onClick={async () => {
+                          const reason = window.prompt(`Why is ${row.name} being rejected?`, "Complete your store details and resubmit.");
+                          if (reason === null) return;
+                          try {
+                            await api.adminMerchantDecision(row.id, { status: "REJECTED", reason });
+                            notify(`${row.name} rejected.`);
+                            await loadAll();
+                          } catch (error) {
+                            notify(error.message, "error");
+                          }
+                        }}
+                      >
+                        Reject
+                      </button>
+                    ) : null}
+                  </div>
+                </li>
+              ))}
+            {merchants.filter((row) => merchantStatus === "ALL" || row.status === merchantStatus).length === 0 ? (
+              <li className="px-4 py-10 text-center text-[12px] text-muted">No merchants in this status.</li>
+            ) : null}
+          </ul>
+        </section>
       ) : null}
 
       {tab === "users" ? (

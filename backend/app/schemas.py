@@ -1,6 +1,7 @@
 """Pydantic request/response contracts."""
 from __future__ import annotations
 
+from datetime import datetime
 from typing import Literal
 
 from pydantic import BaseModel, EmailStr, Field, field_validator
@@ -11,7 +12,7 @@ from app.core.security import password_problems
 Traffic = Literal["Low", "Medium", "High", "Jam"]
 Weather = Literal["Sunny", "Cloudy", "Fog", "Stormy"]
 Vehicle = Literal["Motorcycle", "Scooter", "Bicycle"]
-RoleLiteral = Literal["SUPER_ADMIN", "OPS_MANAGER", "DISPATCHER", "COURIER", "CUSTOMER"]
+RoleLiteral = Literal["SUPER_ADMIN", "OPS_MANAGER", "DISPATCHER", "COURIER", "CUSTOMER", "MERCHANT"]
 
 
 class CartItem(BaseModel):
@@ -35,6 +36,7 @@ class OrderCreate(BaseModel):
     multiple_deliveries: int = Field(default=0, ge=0, le=3)
     payment_method: Literal["COD", "ONLINE"] = "COD"
     address_id: int | None = None
+    store_id: str = Field(default="", max_length=60)
 
     @field_validator("traffic_density")
     @classmethod
@@ -172,6 +174,116 @@ class PasswordResetConfirm(BaseModel):
         return value
 
 
+class MerchantRegister(BaseModel):
+    email: EmailStr
+    password: str = Field(min_length=10, max_length=200)
+    name: str = Field(min_length=2, max_length=120)
+    phone: str = Field(default="", max_length=32)
+    store_name: str = Field(min_length=2, max_length=120)
+    category: str = Field(default="Groceries", max_length=60)
+    category_slug: str = Field(default="groceries", max_length=60)
+    tagline: str = Field(default="", max_length=160)
+    description: str = Field(default="", max_length=2000)
+    address_line: str = Field(min_length=5, max_length=240)
+    city: str = Field(default="Bengaluru", max_length=80)
+    state: str = Field(default="Karnataka", max_length=80)
+    pincode: str = Field(default="", max_length=12)
+    zone_id: str = Field(default="indiranagar", max_length=40)
+    opens_at: str = Field(default="08:00", max_length=5)
+    closes_at: str = Field(default="22:00", max_length=5)
+    gst_number: str = Field(default="", max_length=20)
+    business_info: str = Field(default="", max_length=240)
+    min_order: float = Field(default=99, ge=0, le=10000)
+    prep_minutes: int = Field(default=12, ge=1, le=120)
+
+    @field_validator("password")
+    @classmethod
+    def _strong_password(cls, value: str) -> str:
+        problems = password_problems(value)
+        if problems:
+            raise ValueError(" ".join(problems))
+        return value
+
+
+class MerchantProductUpsert(BaseModel):
+    id: str | None = Field(default=None, max_length=60)
+    name: str = Field(min_length=2, max_length=120)
+    brand: str = Field(default="", max_length=80)
+    category: str = Field(default="", max_length=60)
+    category_slug: str = Field(default="", max_length=60)
+    price: float = Field(gt=0, le=200000)
+    mrp: float = Field(default=0, ge=0, le=250000)
+    unit: str = Field(default="1 unit", max_length=40)
+    sku: str = Field(default="", max_length=80)
+    prep_time: float = Field(default=5, ge=0, le=120)
+    weight_g: int = Field(default=0, ge=0, le=50000)
+    emoji: str = Field(default="📦", max_length=16)
+    description: str = Field(default="", max_length=400)
+    image_url: str = Field(default="", max_length=300)
+    is_active: bool = True
+    stock: int = Field(default=0, ge=0, le=100000)
+    low_stock_threshold: int = Field(default=5, ge=0, le=10000)
+
+
+class StockUpdate(BaseModel):
+    quantity: int = Field(ge=0, le=100000)
+
+
+class StoreUpdate(BaseModel):
+    name: str | None = Field(default=None, min_length=2, max_length=120)
+    tagline: str | None = Field(default=None, max_length=160)
+    description: str | None = Field(default=None, max_length=2000)
+    category: str | None = Field(default=None, max_length=60)
+    category_slug: str | None = Field(default=None, max_length=60)
+    logo_url: str | None = Field(default=None, max_length=300)
+    banner_url: str | None = Field(default=None, max_length=300)
+    phone: str | None = Field(default=None, max_length=32)
+    address_line: str | None = Field(default=None, max_length=240)
+    city: str | None = Field(default=None, max_length=80)
+    state: str | None = Field(default=None, max_length=80)
+    pincode: str | None = Field(default=None, max_length=12)
+    opens_at: str | None = Field(default=None, max_length=5)
+    closes_at: str | None = Field(default=None, max_length=5)
+    gst_number: str | None = Field(default=None, max_length=20)
+    business_info: str | None = Field(default=None, max_length=240)
+    min_order: float | None = Field(default=None, ge=0, le=10000)
+    prep_minutes: int | None = Field(default=None, ge=1, le=120)
+    is_accepting_orders: bool | None = None
+    temporarily_closed: bool | None = None
+
+
+class OfferUpsert(BaseModel):
+    title: str = Field(min_length=2, max_length=120)
+    code: str = Field(default="", max_length=40)
+    discount_type: Literal["percent", "fixed"] = "percent"
+    value: float = Field(gt=0, le=10000)
+    min_order: float = Field(default=0, ge=0, le=100000)
+    product_id: str | None = Field(default=None, max_length=60)
+    starts_at: datetime | None = None
+    ends_at: datetime | None = None
+    is_active: bool = True
+
+
+class ReviewCreate(BaseModel):
+    order_code: str = Field(min_length=3, max_length=40)
+    rating: int = Field(ge=1, le=5)
+    comment: str = Field(default="", max_length=600)
+    product_id: str | None = Field(default=None, max_length=60)
+
+
+class ReviewReply(BaseModel):
+    message: str = Field(min_length=2, max_length=600)
+
+
+class WishlistToggle(BaseModel):
+    product_id: str = Field(min_length=1, max_length=60)
+
+
+class MerchantDecision(BaseModel):
+    status: Literal["APPROVED", "UNDER_REVIEW", "REJECTED", "SUSPENDED"]
+    reason: str = Field(default="", max_length=240)
+
+
 class ProfileUpdate(BaseModel):
     name: str | None = Field(default=None, min_length=2, max_length=120)
     phone: str | None = Field(default=None, max_length=32)
@@ -184,6 +296,17 @@ class AddressCreate(BaseModel):
     phone: str = Field(default="", max_length=32)
     instructions: str = Field(default="", max_length=240)
     is_default: bool = False
+
+
+class AddressUpdate(BaseModel):
+    label: str | None = Field(default=None, max_length=60)
+    line1: str | None = Field(default=None, min_length=5, max_length=240)
+    zone_id: str | None = Field(default=None, max_length=40)
+    phone: str | None = Field(default=None, max_length=32)
+    instructions: str | None = Field(default=None, max_length=240)
+    landmark: str | None = Field(default=None, max_length=120)
+    pincode: str | None = Field(default=None, max_length=12)
+    is_default: bool | None = None
 
 
 class AdminUserCreate(BaseModel):

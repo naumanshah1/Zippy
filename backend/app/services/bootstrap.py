@@ -19,7 +19,23 @@ from app.config import ZONES as SEED_ZONES
 from app.core.security import hash_password
 from app.core.settings import settings
 from app.db import utcnow
-from app.models import Courier, Order, OrderEvent, Product, Setting, User, Zone
+from app.marketplace_seed import (
+    CATEGORY_IMAGES,
+    LEGACY_CATEGORY_SLUGS,
+    MARKETPLACE_CATEGORIES,
+    MARKETPLACE_STORES,
+)
+from app.models import (
+    Courier,
+    Order,
+    OrderEvent,
+    Product,
+    ProductCategory,
+    Setting,
+    Store,
+    User,
+    Zone,
+)
 from app.services import catalog, qr
 from app.services import orders as orders_service
 
@@ -85,6 +101,120 @@ def seed_reference(db: Session) -> None:
     db.commit()
 
 
+def seed_marketplace(db: Session) -> int:
+    """Shopping categories (always) and demo stores/products (non-production)."""
+    if db.query(ProductCategory).count() == 0:
+        for order, (slug, name, icon) in enumerate(MARKETPLACE_CATEGORIES):
+            db.add(
+                ProductCategory(
+                    id=slug,
+                    name=name,
+                    icon=icon,
+                    image_url=CATEGORY_IMAGES.get(slug, ""),
+                    sort_order=order,
+                )
+            )
+        db.commit()
+
+    # Legacy rows gain the marketplace metadata used by cards and filters.
+    for product in db.query(Product).filter(Product.store_id == "").all():
+        slug = LEGACY_CATEGORY_SLUGS.get(product.category, "groceries")
+        if product.category_slug != slug:
+            product.category_slug = slug
+        if not product.image_url:
+            product.image_url = CATEGORY_IMAGES.get(slug, "")
+        if not product.mrp:
+            product.mrp = product.price
+        if not product.unit:
+            product.unit = f"{product.weight_g} g" if product.weight_g else "1 pack"
+    db.commit()
+
+    if settings.is_production or not settings.demo_data:
+        return 0
+
+    created = 0
+    for spec in MARKETPLACE_STORES:
+        owner = db.query(User).filter(User.email == spec["owner_email"]).first()
+        if owner is None:
+            owner = User(
+                email=spec["owner_email"],
+                name=spec["owner_name"],
+                phone=spec["phone"],
+                password_hash=hash_password(DEMO_PASSWORD),
+                role="MERCHANT",
+            )
+            db.add(owner)
+            db.flush()
+        elif owner.role == "CUSTOMER":
+            owner.role = "MERCHANT"
+
+        store = db.get(Store, spec["id"])
+        if store is None:
+            zone = next((zone for zone in SEED_ZONES if zone["id"] == spec["zone_id"]), SEED_ZONES[0])
+            store = Store(
+                id=spec["id"],
+                owner_id=owner.id,
+                name=spec["name"],
+                tagline=spec["tagline"],
+                description=spec["description"],
+                category=spec["category"],
+                category_slug=spec["category_slug"],
+                logo_url=CATEGORY_IMAGES.get(spec["category_slug"], ""),
+                banner_url=CATEGORY_IMAGES.get(spec["category_slug"], ""),
+                phone=spec["phone"],
+                email=spec["owner_email"],
+                address_line=spec["address_line"],
+                city="Bengaluru",
+                state="Karnataka",
+                pincode=spec["pincode"],
+                zone_id=spec["zone_id"],
+                lat=zone["lat"],
+                lon=zone["lon"],
+                opens_at=spec["opens_at"],
+                closes_at=spec["closes_at"],
+                status=spec.get("status", "APPROVED"),
+                min_order=spec["min_order"],
+                prep_minutes=spec["prep_minutes"],
+                rating=spec["rating"],
+                is_accepting_orders=spec.get("status", "APPROVED") == "APPROVED",
+                approved_at=utcnow() if spec.get("status", "APPROVED") == "APPROVED" else None,
+            )
+            db.add(store)
+            db.flush()
+            created += 1
+
+        for suffix, name, brand, price, mrp, unit, stock, emoji, description in spec["products"]:
+            product_id = f"{spec['id']}-{suffix}"
+            if db.get(Product, product_id) is not None:
+                continue
+            db.add(
+                Product(
+                    id=product_id,
+                    store_id=spec["id"],
+                    name=name,
+                    brand=brand,
+                    category=spec["category"],
+                    category_slug=spec["category_slug"],
+                    price=price,
+                    mrp=mrp,
+                    unit=unit,
+                    sku=f"{spec['id'][:6].upper()}-{suffix.upper()}",
+                    prep_time=max(2, spec["prep_minutes"] // 3),
+                    weight_g=0,
+                    emoji=emoji,
+                    description=description,
+                    image_url=CATEGORY_IMAGES.get(spec["category_slug"], ""),
+                    stock=stock,
+                    low_stock_threshold=max(3, stock // 12),
+                    rating=round(min(5.0, spec["rating"] or 4.2), 1),
+                    review_count=0,
+                    is_active=True,
+                )
+            )
+    db.commit()
+    return created
+
+
 def seed_users(db: Session) -> list[dict[str, str]]:
     """Create documented demo accounts outside production only."""
     if settings.is_production or not settings.demo_data:
@@ -123,6 +253,17 @@ def backfill_orders(db: Session) -> int:
     changed = 0
     for order in db.query(Order).all():
         dirty = False
+        if not order.store_id and order.items:
+            first = db.get(Product, str(order.items[0].get("product_id", "")))
+            if first is not None and first.store_id:
+                store = db.get(Store, first.store_id)
+                if store is not None:
+                    order.store_id = store.id
+                    order.store_name = store.name
+                    order.pickup_label = store.name
+                    order.pickup_lat = store.lat
+                    order.pickup_lon = store.lon
+                    dirty = True
         if not order.total:
             subtotal = order.subtotal or 0.0
             fee = 0.0 if subtotal >= 499 else 29.0
@@ -251,10 +392,27 @@ def seed_demo_orders(db: Session) -> int:
     customer_user = db.query(User).filter(User.email == "customer@zippy.dev").first()
     now = utcnow()
     created = 0
+    stores = db.query(Store).filter(Store.status == "APPROVED").order_by(Store.id).all()
     for index, (zone_index, status, minutes_ago, conditions) in enumerate(DEMO_PLAN):
-        zone = catalog.get_zone(db, SEED_ZONES[zone_index % len(SEED_ZONES)]["id"])
-        product_ids = DEMO_CATALOG[index % len(DEMO_CATALOG)]
-        items = [{"product_id": pid, "quantity": 1 + (index % 2)} for pid in product_ids]
+        store = stores[index % len(stores)] if stores else None
+        if store is not None:
+            zone = catalog.get_zone(db, store.zone_id)
+            store_products = (
+                db.query(Product)
+                .filter(Product.store_id == store.id, Product.is_active.is_(True))
+                .order_by(Product.id)
+                .all()
+            )
+            start = index % max(1, len(store_products))
+            picked = store_products[start : start + 2] or store_products[:2]
+            items = [
+                {"product_id": row.id, "quantity": 1 + ((index + position) % 2)}
+                for position, row in enumerate(picked)
+            ]
+        else:
+            zone = catalog.get_zone(db, SEED_ZONES[zone_index % len(SEED_ZONES)]["id"])
+            product_ids = DEMO_CATALOG[index % len(DEMO_CATALOG)]
+            items = [{"product_id": pid, "quantity": 1 + (index % 2)} for pid in product_ids]
         courier = dict(couriers[index % len(couriers)])
         customer_name, phone = DEMO_CUSTOMERS[index % len(DEMO_CUSTOMERS)]
         created_at = now - timedelta(minutes=minutes_ago)
@@ -276,6 +434,7 @@ def seed_demo_orders(db: Session) -> int:
             courier=courier,
             user=customer_user,
             created_at=created_at,
+            store=store,
         )
         order.eta_minutes = round(order.eta_minutes * rng.uniform(0.95, 1.05), 1)
 
@@ -350,10 +509,12 @@ def seed_demo_orders(db: Session) -> int:
 def seed_all(db: Session) -> dict[str, Any]:
     seed_reference(db)
     demo_accounts = seed_users(db)
+    marketplace_stores = seed_marketplace(db)
     backfilled = backfill_orders(db)
     seeded_orders = seed_demo_orders(db)
     return {
         "demo_accounts": demo_accounts,
+        "marketplace_stores": marketplace_stores,
         "backfilled_orders": backfilled,
         "seeded_orders": seeded_orders,
     }

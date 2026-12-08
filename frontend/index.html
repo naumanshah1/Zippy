@@ -3,22 +3,22 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta name="theme-color" content="#080b10" />
+    <meta name="theme-color" content="#16653f" />
     <meta
       name="description"
-      content="Zippy Delivery — IoT-enabled last-mile delivery command center with ML ETA prediction and cryptographic QR proof-of-delivery."
+      content="Zippy — order groceries, essentials and local favourites from verified shops in your neighbourhood, delivered in about 30 minutes."
     />
-    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Crect width='100' height='100' rx='24' fill='%23c8f751'/%3E%3Cpath d='M30 32h44L36 60h38L34 76' stroke='%23101707' stroke-width='11' fill='none' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E" />
-    <title>Zippy Delivery · ML Last-Mile Command Center</title>
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Crect width='100' height='100' rx='24' fill='%2316653f'/%3E%3Cpath d='M30 32h44L36 60h38L34 76' stroke='%23faf7f2' stroke-width='11' fill='none' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E" />
+    <title>Zippy · Your neighbourhood, delivered in minutes</title>
     <script>
       (function () {
         try {
-          var stored = localStorage.getItem("zippy-theme");
-          var prefersLight = window.matchMedia("(prefers-color-scheme: light)").matches;
-          var dark = stored ? stored === "dark" : !prefersLight;
-          document.documentElement.classList.toggle("dark", dark);
+          // The shop is warm and light by design; dark mode is opt-in only.
+          if (localStorage.getItem("zippy-theme") === "dark") {
+            document.documentElement.classList.add("dark");
+          }
         } catch (error) {
-          document.documentElement.classList.add("dark");
+          /* storage unavailable — stay on the light theme */
         }
       })();
     </script>

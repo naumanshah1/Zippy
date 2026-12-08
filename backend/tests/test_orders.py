@@ -51,7 +51,7 @@ def test_completed_order_records_actuals(client):
         f"/api/orders/{order['id']}/dispatch", headers=dispatcher, json={"courier_id": courier_id}
     )
     assert dispatched.status_code == 200
-    detail = client.get(f"/api/orders/{order['id']}").json()
+    detail = client.get(f"/api/orders/{order['id']}", headers=courier).json()
     verify = client.post(
         f"/api/orders/{order['id']}/verify",
         headers=courier,
@@ -82,7 +82,7 @@ def test_courier_can_run_the_delivery_flow(client):
     assert pickup.json()["order"]["status"] == "IN_TRANSIT"
     arrive = client.post(f"/api/courier/orders/{order['id']}/arrive", headers=courier)
     assert arrive.status_code == 200
-    detail = client.get(f"/api/orders/{order['id']}").json()
+    detail = client.get(f"/api/orders/{order['id']}", headers=courier).json()
     verify = client.post(
         f"/api/courier/orders/{order['id']}/verify",
         headers=courier,

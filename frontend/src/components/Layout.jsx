@@ -12,6 +12,7 @@ import {
   Package,
   Radar,
   Settings,
+  Store,
   ShieldCheck,
   ShoppingBag,
   Sun,
@@ -22,7 +23,8 @@ import { useApp } from "../lib/app-context";
 import { cx, initials, timeAgo } from "../lib/format";
 
 const NAV = [
-  { to: "/store", label: "Store", icon: ShoppingBag, roles: null },
+  { to: "/", label: "Storefront", icon: ShoppingBag, roles: null },
+  { to: "/merchant/dashboard", label: "My shop", icon: Store, roles: ["MERCHANT"] },
   { to: "/track", label: "Tracking", icon: Radar, roles: null },
   { to: "/account", label: "My account", icon: UserRound, roles: ["CUSTOMER", "COURIER", "DISPATCHER", "OPS_MANAGER", "SUPER_ADMIN"] },
   { to: "/courier", label: "Courier app", icon: Bike, roles: ["COURIER"] },
@@ -38,6 +40,7 @@ const ROLE_LABELS = {
   DISPATCHER: "Dispatcher",
   COURIER: "Courier",
   CUSTOMER: "Customer",
+  MERCHANT: "Shop owner",
 };
 
 export function Brand({ compact = false, to = "/" }) {
@@ -53,8 +56,8 @@ export function Brand({ compact = false, to = "/" }) {
       <span className="leading-none">
         <span className="block font-display text-[17px] font-bold tracking-tight text-ink">Zippy</span>
         {!compact ? (
-          <span className="mt-1 block text-[9.5px] font-semibold uppercase tracking-[0.16em] text-muted">
-            Last-mile intelligence
+                      <span className="mt-1 block text-[9.5px] font-semibold uppercase tracking-[0.16em] text-muted">
+            Operations console
           </span>
         ) : null}
       </span>
@@ -225,6 +228,15 @@ function AccountMenu() {
           >
             <UserRound size={14} /> Profile &amp; orders
           </Link>
+          {user.role === "MERCHANT" ? (
+            <Link
+              to="/merchant/dashboard"
+              onClick={() => setOpen(false)}
+              className="flex items-center gap-2 px-3.5 py-2.5 text-[12px] text-ink hover:bg-elevated"
+            >
+              <Store size={14} /> Merchant dashboard
+            </Link>
+          ) : null}
           {user.role === "SUPER_ADMIN" ? (
             <Link
               to="/admin"
@@ -356,7 +368,7 @@ export default function Layout() {
               ) : null}
             </div>
             <div className="flex items-center gap-2">
-              <Link to="/store" className="btn btn-primary btn-sm hidden sm:inline-flex">
+              <Link to="/" className="btn btn-primary btn-sm hidden sm:inline-flex">
                 <ShoppingBag size={14} /> New order
               </Link>
               <Notifications />

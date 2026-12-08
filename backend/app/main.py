@@ -19,6 +19,8 @@ from app.api.routers import (
     auth,
     courier,
     dispatch,
+    marketplace,
+    merchant,
     ml,
     orders,
     payments,
@@ -106,6 +108,8 @@ def create_app() -> FastAPI:
     for router in (
         system.router,
         auth.router,
+        marketplace.router,
+        merchant.router,
         account.router,
         orders.router,
         dispatch.router,
@@ -119,8 +123,18 @@ def create_app() -> FastAPI:
     ):
         app.include_router(router)
 
+    _mount_uploads(app)
     _mount_frontend(app)
     return app
+
+
+def _mount_uploads(app: FastAPI) -> None:
+    """Merchant product images uploaded through the portal."""
+    from app.core.settings import BACKEND_DIR
+
+    upload_dir = BACKEND_DIR / "app" / "uploads"
+    upload_dir.mkdir(parents=True, exist_ok=True)
+    app.mount("/uploads", StaticFiles(directory=upload_dir), name="uploads")
 
 
 def _mount_frontend(app: FastAPI) -> None:

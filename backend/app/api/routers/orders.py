@@ -36,10 +36,20 @@ def _flush_notifications() -> None:
         db.close()
 
 
-def _owner_or_staff(order: Order, viewer: User | None) -> bool:
+def _owner_or_staff(order: Order, viewer: User | None, db=None) -> bool:
+    """True for the buyer, staff, and the courier actually assigned to this order."""
     if viewer is None:
         return False
-    return viewer.role in deps.STAFF_ROLES or (order.user_id is not None and order.user_id == viewer.id)
+    if viewer.role in deps.STAFF_ROLES:
+        return True
+    if order.user_id is not None and order.user_id == viewer.id:
+        return True
+    if viewer.role == "COURIER" and db is not None and order.courier_id:
+        from app.models import Courier
+
+        courier = db.query(Courier).filter(Courier.user_id == viewer.id).first()
+        return bool(courier is not None and courier.id == order.courier_id)
+    return False
 
 
 @router.post("", status_code=201)
@@ -151,10 +161,10 @@ def get_order(
     order = orders_service.find_order(db, order_ref)
     latest = telemetry.latest_for_order(db, order.id)
     path = telemetry.path_for_order(db, order.id)
-    public = not _owner_or_staff(order, viewer)
+    public = not _owner_or_staff(order, viewer, db)
     return orders_service.serialize_order(
         order,
-        include_qr=True,
+        include_qr=not public,
         include_events=not public,
         public_view=public,
         latest_position=latest,

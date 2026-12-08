@@ -1,4 +1,4 @@
-@import url("https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Space+Grotesk:wght@500;600;700&display=swap");
+@import url("https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap");
 
 @tailwind base;
 @tailwind components;
@@ -6,38 +6,38 @@
 
 :root {
   color-scheme: light;
-  --canvas: #f3f5ef;
+  --canvas: #faf7f2;
   --surface: #ffffff;
-  --elevated: #f8faf5;
-  --line: #e0e6d8;
-  --ink: #101a12;
-  --muted: #5f7062;
-  --brand: #3f6212;
-  --brand-bg: #d9f99d;
-  --brand-ink: #1a2e05;
-  --accent: #0e7490;
+  --elevated: #f6f1ea;
+  --line: #e9e1d6;
+  --ink: #1c2420;
+  --muted: #6c746a;
+  --brand: #16653f;
+  --brand-bg: #16653f;
+  --brand-ink: #ffffff;
+  --accent: #c2410c;
   --success: #15803d;
   --warn: #b45309;
   --danger: #be123c;
-  --grid: rgba(16, 26, 18, 0.055);
+  --grid: rgba(28, 36, 32, 0.04);
 }
 
 .dark {
   color-scheme: dark;
-  --canvas: #070a0e;
-  --surface: #0e141b;
-  --elevated: #141c25;
-  --line: #1f2b38;
-  --ink: #e9f0f7;
-  --muted: #8b9baa;
-  --brand: #c8f751;
-  --brand-bg: #c8f751;
-  --brand-ink: #101707;
-  --accent: #5ad7e8;
+  --canvas: #0f1210;
+  --surface: #161b17;
+  --elevated: #1e231f;
+  --line: #2b332c;
+  --ink: #f3f4ee;
+  --muted: #a4ac9f;
+  --brand: #8ad9ab;
+  --brand-bg: #8ad9ab;
+  --brand-ink: #0f1210;
+  --accent: #f59e6b;
   --success: #4ade80;
   --warn: #fbbf24;
   --danger: #fb7185;
-  --grid: rgba(233, 240, 247, 0.05);
+  --grid: rgba(243, 244, 238, 0.04);
 }
 
 html {
@@ -60,16 +60,8 @@ body::before {
   inset: 0;
   pointer-events: none;
   z-index: 0;
-  background-image: radial-gradient(circle at 12% -10%, rgba(200, 247, 81, 0.12), transparent 42%),
-    radial-gradient(circle at 88% 4%, rgba(90, 215, 232, 0.1), transparent 38%),
-    linear-gradient(to right, var(--grid) 1px, transparent 1px),
-    linear-gradient(to bottom, var(--grid) 1px, transparent 1px);
-  background-size: auto, auto, 56px 56px, 56px 56px;
-  mask-image: linear-gradient(to bottom, black 0%, black 58%, transparent 100%);
-}
-
-.dark body::before {
-  mask-image: linear-gradient(to bottom, black 0%, black 72%, transparent 100%);
+  background-image: radial-gradient(circle at 8% -12%, rgba(22, 101, 63, 0.06), transparent 40%),
+    radial-gradient(circle at 92% 0%, rgba(194, 65, 12, 0.05), transparent 36%);
 }
 
 #root {
@@ -120,20 +112,96 @@ body::before {
   position: relative;
   overflow: hidden;
   background:
-    radial-gradient(120% 160% at 100% 0%, rgba(200, 247, 81, 0.16), transparent 46%),
-    radial-gradient(90% 120% at 0% 100%, rgba(90, 215, 232, 0.12), transparent 50%),
+    radial-gradient(120% 160% at 100% 0%, rgba(22, 101, 63, 0.08), transparent 46%),
+    radial-gradient(90% 120% at 0% 100%, rgba(194, 65, 12, 0.06), transparent 50%),
     var(--surface);
   border: 1px solid var(--line);
 }
 
-.hero-panel::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  background-image: radial-gradient(var(--grid) 1px, transparent 1px);
-  background-size: 20px 20px;
-  opacity: 0.65;
-  pointer-events: none;
+/* ------------------------------------------------------------- commerce UI */
+.product-card {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 1rem;
+  overflow: hidden;
+  transition: transform 0.18s ease, box-shadow 0.18s ease, border-color 0.18s ease;
+}
+
+.product-card:hover {
+  transform: translateY(-3px);
+  box-shadow: 0 22px 40px -30px rgba(0, 0, 0, 0.35);
+  border-color: color-mix(in srgb, var(--brand) 35%, var(--line));
+}
+
+.product-media {
+  position: relative;
+  aspect-ratio: 1 / 1;
+  overflow: hidden;
+  background: var(--elevated);
+}
+
+.product-media img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  transition: transform 0.5s cubic-bezier(0.2, 0.7, 0.3, 1);
+}
+
+.product-card:hover .product-media img {
+  transform: scale(1.045);
+}
+
+.price-strike {
+  text-decoration: line-through;
+  color: var(--muted);
+  font-size: 0.72rem;
+}
+
+.rail {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(158px, 1fr);
+  gap: 0.75rem;
+  overflow-x: auto;
+  padding-bottom: 0.35rem;
+  scroll-snap-type: x mandatory;
+}
+
+.rail > * {
+  scroll-snap-align: start;
+}
+
+.rail::-webkit-scrollbar {
+  height: 6px;
+}
+
+.nav-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  border-radius: 999px;
+  padding: 0.35rem 0.75rem;
+  font-size: 0.76rem;
+  font-weight: 600;
+  color: var(--muted);
+  border: 1px solid transparent;
+  transition: background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+  white-space: nowrap;
+}
+
+.nav-pill:hover {
+  color: var(--ink);
+  background: var(--elevated);
+}
+
+.nav-pill-active {
+  color: var(--brand-ink);
+  background: var(--brand-bg);
+}
+
+.nav-pill-active:hover {
+  color: var(--brand-ink);
+  background: var(--brand-bg);
 }
 
 /* ------------------------------------------------------------------ inputs */

@@ -6,7 +6,7 @@ from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from app.api import deps
-from app.models import Address, Order, User
+from app.models import Address, Order, Payment, Refund, User
 from app.services import orders as orders_service
 
 router = APIRouter(prefix="/api/account", tags=["account"])
@@ -34,6 +34,47 @@ def my_orders(
     }
 
 
+@router.get("/payments")
+def payments(
+    db: Session = Depends(deps.get_db),
+    viewer: User = Depends(deps.current_user),
+):
+    orders = {order.id: order for order in db.query(Order).filter(Order.user_id == viewer.id).all()}
+    rows = (
+        db.query(Payment)
+        .filter(Payment.order_id.in_(list(orders)))
+        .order_by(Payment.created_at.desc())
+        .limit(100)
+        .all()
+        if orders
+        else []
+    )
+    refunds = (
+        db.query(Refund).filter(Refund.order_id.in_(list(orders))).all() if orders else []
+    )
+    refund_by_order: dict[str, float] = {}
+    for refund in refunds:
+        refund_by_order[refund.order_id] = refund_by_order.get(refund.order_id, 0) + refund.amount
+    return {
+        "payments": [
+            {
+                "id": row.id,
+                "order_code": orders[row.order_id].code,
+                "order_id": row.order_id,
+                "provider": row.provider,
+                "reference": row.provider_payment_id or row.provider_order_id or row.idempotency_key,
+                "amount": row.amount,
+                "currency": row.currency,
+                "status": row.status,
+                "method": row.method or orders[row.order_id].payment_method,
+                "refunded": round(refund_by_order.get(row.order_id, 0), 2),
+                "created_at": row.created_at.isoformat() + "Z",
+            }
+            for row in rows
+        ]
+    }
+
+
 @router.get("/summary")
 def summary(
     db: Session = Depends(deps.get_db),
@@ -41,7 +82,11 @@ def summary(
 ):
     rows = db.query(Order).filter(Order.user_id == viewer.id).all()
     completed = [row for row in rows if row.status == "COMPLETED"]
-    active = [row for row in rows if row.status in ("PRE_DELIVERY", "IN_TRANSIT")]
+    active = [
+        row
+        for row in rows
+        if row.status in ("PRE_DELIVERY", "CONFIRMED", "PREPARING", "PACKED", "IN_TRANSIT")
+    ]
     return {
         "orders": len(rows),
         "active": len(active),

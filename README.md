@@ -1,10 +1,10 @@
-# Zippy Delivery
+# Zippy
 
-**Intelligent Last-Mile Delivery. Predictable. Secure. Connected.**
+**Your neighbourhood. Delivered faster.**
 
-Zippy is a last-mile delivery platform: an ML ETA engine, an operations command centre, a mobile-first courier app, a customer storefront and cryptographic proof of delivery — one API, one database, one permission model.
+Zippy is a hyperlocal commerce and delivery marketplace: a buyer storefront for nearby shops, a merchant portal for shopkeepers, the original operations console and courier app, an ML ETA engine and cryptographic proof of delivery — one API, one database, one permission model.
 
-Pilot deployment: Bengaluru, 8 delivery zones, 12 catalog items, 8 courier profiles.
+Pilot deployment: Bengaluru, 8 delivery zones, 8 seeded stores with 48 products, 8 courier profiles.
 
 ---
 
@@ -15,7 +15,9 @@ Pilot deployment: Bengaluru, 8 delivery zones, 12 catalog items, 8 courier profi
 | Backend | FastAPI + SQLAlchemy 2 + Alembic. Modular routers (`app/api/routers`), services (`app/services`), core (`app/core`), ML (`app/ml`). |
 | Frontend | React 19 + Vite 6 + Tailwind 3, Lucide icons, route-level code splitting, light/dark themes. |
 | Auth | Argon2id passwords, short-lived access JWT + rotating refresh tokens in HttpOnly cookies (Bearer also supported), refresh-reuse detection, five roles enforced server-side, audit log. |
-| Orders | Explicit lifecycle state machine, backend re-pricing, courier assignment, exceptions, receipts, actual-vs-predicted ETA. |
+| Marketplace | Buyer storefront: home feed, search with filters/sort/pagination, quick view, product pages, store discovery, cart/checkout, wishlist, reviews, account centre with live tracking, addresses and payments. |
+| Merchant portal | Onboarding with admin verification, live order queue (accept/reject/prepare/pack), product CRUD with image upload, logged stock movements, offers, earnings/settlement view, analytics and review replies. |
+| Orders | Explicit lifecycle state machine (`PRE_DELIVERY → CONFIRMED → PREPARING → PACKED → IN_TRANSIT → COMPLETED`), atomic stock reservation, backend re-pricing, store offers, courier assignment, exceptions, receipts, actual-vs-predicted ETA. |
 | QR proof of delivery | HMAC-SHA256 order-bound passes, digest-only storage, expiry, revocation, rate limiting, atomic single-use claim, replay rejection. |
 | ML | 4 algorithms (Linear, Random Forest, Gradient Boosting, XGBoost) in leakage-free sklearn pipelines, 5-fold CV, held-out test set, versioned artifacts, counterfactual ETA explanations, drift + latency monitoring. |
 | Telemetry | Authenticated ingestion (courier session or device key), idempotency, out-of-order handling, retention purge; WebSocket broadcast with polling fallback. |
@@ -23,7 +25,7 @@ Pilot deployment: Bengaluru, 8 delivery zones, 12 catalog items, 8 courier profi
 | Notifications | In-app + email (SMTP) + SMS (HTTP provider), queued with retries and status logging; unconfigured channels are reported honestly. |
 | Ops/Admin | Live overview, dispatch board, analytics, user/catalog/zone/courier/settings/audit administration. |
 | Infra | Multi-stage Dockerfile, docker-compose (app + PostgreSQL + Caddy), GitHub Actions CI, `.env.example`. |
-| Tests | 32 pytest tests covering auth, RBAC, orders, state machine, QR security, telemetry, analytics. |
+| Tests | 41 pytest tests covering auth, RBAC, orders, state machine, QR security, marketplace/merchant isolation, stock, telemetry and analytics. |
 
 ---
 
@@ -59,6 +61,13 @@ Demo accounts are seeded only when `ZIPPY_DEMO_DATA` is enabled and the environm
 | Dispatcher | `dispatcher@zippy.dev` | `ZippyDemo!2026` |
 | Courier | `courier@zippy.dev` | `ZippyDemo!2026` |
 | Customer | `customer@zippy.dev` | `ZippyDemo!2026` |
+| Merchant (grocery, approved) | `merchant@zippy.dev` | `ZippyDemo!2026` |
+| Merchant (dairy, approved) | `doodh@zippy.dev` | `ZippyDemo!2026` |
+| Merchant (stationery, pending review) | `paper@zippy.dev` | `ZippyDemo!2026` |
+
+Storefront: `/` · Search: `/search` · Merchant portal: `/merchant/login` · Ops console: `/ops` · Admin: `/admin`
+
+Merchant verification lives in **Administration → Merchants**; approving a store makes it visible in the storefront.
 
 API docs: <http://127.0.0.1:8000/docs> · OpenAPI: `/api/openapi.json`
 
