@@ -14,6 +14,7 @@ from app.config import (
     VEHICLE_OPTIONS,
     WEATHER_OPTIONS,
 )
+from app.core.readiness import is_ready
 from app.core.settings import settings
 from app.db import utcnow
 from app.ml.engine import get_engine
@@ -26,14 +27,22 @@ router = APIRouter(prefix="/api", tags=["system"])
 
 @router.get("/health")
 def health(db: Session = Depends(deps.get_db)):
-    metadata = get_engine().metadata
+    """Always answers 200 while booting, so a platform health check can pass
+    before migrations finish. `ready` and `database` report the real state."""
+    try:
+        metadata = get_engine().metadata
+    except Exception:  # pragma: no cover - model artifacts missing
+        metadata = {}
+    orders = 0
     try:
         db.execute(text("SELECT 1"))
         database_ok = True
-    except Exception:  # pragma: no cover - only when the database is down
+        orders = db.query(func.count(Order.id)).scalar() or 0
+    except Exception:  # pragma: no cover - schema not migrated yet, or db down
         database_ok = False
     return {
-        "status": "ok" if database_ok else "degraded",
+        "status": "ok" if database_ok and is_ready() else "starting",
+        "ready": is_ready(),
         "environment": settings.env,
         "version": settings.app_version,
         "database": "ok" if database_ok else "unavailable",
@@ -42,7 +51,7 @@ def health(db: Session = Depends(deps.get_db)):
             "version": metadata.get("version"),
             "trained_at": metadata.get("trained_at"),
         },
-        "orders": db.query(func.count(Order.id)).scalar() or 0,
+        "orders": orders,
         "time": utcnow().isoformat() + "Z",
     }
 

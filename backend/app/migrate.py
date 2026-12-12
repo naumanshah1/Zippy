@@ -25,4 +25,9 @@ def run_migrations() -> None:
         logger.info("migrations skipped by ZIPPY_SKIP_MIGRATIONS")
         return
     command.upgrade(alembic_config(), "head")
+    # Alembic's fileConfig replaces the root logging setup with WARN + no
+    # handlers, which would hide every later startup log line.
+    from app.core.logging import configure_logging
+
+    configure_logging(force=True)
     logger.info("database migrations up to date")

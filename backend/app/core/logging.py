@@ -37,10 +37,15 @@ class JsonFormatter(logging.Formatter):
         return json.dumps(payload, default=str)
 
 
-def configure_logging(level: str = "INFO") -> None:
+def configure_logging(level: str = "INFO", force: bool = False) -> None:
+    """Install the JSON formatter. Alembic's fileConfig disables our handlers,
+    so `force=True` reinstalls them after migrations."""
     root = logging.getLogger()
-    if getattr(root, "_zippy_configured", False):
+    if getattr(root, "_zippy_configured", False) and not force:
         return
+    for name in list(logging.root.manager.loggerDict):
+        if name.startswith(("zippy", "uvicorn", "app")):
+            logging.getLogger(name).disabled = False
     handler = logging.StreamHandler(sys.stdout)
     handler.setFormatter(JsonFormatter())
     root.handlers = [handler]

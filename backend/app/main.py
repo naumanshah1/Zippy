@@ -9,7 +9,7 @@ from pathlib import Path
 
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
 from app.api import ws
@@ -31,6 +31,7 @@ from app.api.routers import (
 from app.core.errors import install_error_handlers
 from app.core.logging import configure_logging
 from app.core.middleware import RequestContextMiddleware, SecurityHeadersMiddleware
+from app.core.readiness import mark_ready, ready
 from app.core.settings import FRONTEND_DIST, settings
 from app.db import SessionLocal
 from app.ml import registry
@@ -60,14 +61,10 @@ def _startup_seed() -> None:
         db.close()
 
 
-@asynccontextmanager
-async def lifespan(app: FastAPI):
+def _bootstrap() -> None:
+    """Migrations, model loading and the demo seed — off the startup path."""
     from app.migrate import run_migrations
 
-    configure_logging()
-    ws.hub.bind_loop(asyncio.get_running_loop())
-    # Uvicorn only opens its listening socket once this lifespan yields, so the
-    # blocking work is kept to the minimum a request could not survive without.
     logger.info("startup: checking database schema")
     try:
         run_migrations()
@@ -78,16 +75,49 @@ async def lifespan(app: FastAPI):
         get_engine().ensure_model()
     except Exception:  # pragma: no cover - training failure surfaces via /api/health
         logger.exception("model could not be prepared at startup")
-    logger.info("startup: opening the port; demo seed continues in the background")
+    logger.info("startup: seeding demo data")
+    try:
+        _startup_seed()
+    except Exception:  # pragma: no cover - keeps the API reachable for diagnosis
+        logger.exception("startup seed failed")
+    mark_ready()
+    logger.info("startup: ready to serve")
 
-    def _bootstrap() -> None:
-        try:
-            _startup_seed()
-        except Exception:  # pragma: no cover - keeps the API reachable for diagnosis
-            logger.exception("startup seed failed")
 
-    threading.Thread(target=_bootstrap, name="zippy-seed", daemon=True).start()
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    configure_logging()
+    ws.hub.bind_loop(asyncio.get_running_loop())
+    # Uvicorn only opens its listening socket once this lifespan yields. A
+    # hosting platform scans for that port, so nothing slow may run here.
+    # Tests need the schema in place before the first request, so they stay
+    # synchronous.
+    if settings.env == "test":
+        _bootstrap()
+    else:
+        threading.Thread(target=_bootstrap, name="zippy-bootstrap", daemon=True).start()
+        logger.info("startup: listening now; schema, model and seed run in the background")
     yield
+
+
+class ReadinessMiddleware:
+    """Answer 503 with Retry-After until migrations and the seed finish."""
+
+    def __init__(self, app) -> None:
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        if scope.get("type") == "http" and not ready.is_set():
+            path = scope.get("path", "")
+            if path.startswith("/api/") and path != "/api/health":
+                response = JSONResponse(
+                    {"detail": "Starting up. Retry shortly."},
+                    status_code=503,
+                    headers={"Retry-After": "5"},
+                )
+                await response(scope, receive, send)
+                return
+        await self.app(scope, receive, send)
 
 
 def create_app() -> FastAPI:
@@ -117,6 +147,9 @@ def create_app() -> FastAPI:
     )
     app.add_middleware(SecurityHeadersMiddleware)
     app.add_middleware(RequestContextMiddleware)
+    # Added last so it is the outermost layer: it must short-circuit before
+    # anything touches a database whose schema may not exist yet.
+    app.add_middleware(ReadinessMiddleware)
     install_error_handlers(app)
 
     for router in (
